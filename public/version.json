@@ -1,0 +1,28 @@
+{
+  "app": "Folio - Sales Manager by Rovique Labs",
+  "version": "1.0.0",
+  "releasedAt": "2026-12-22",
+  "notes": "Initial public release with Google Drive sync, compact .lgz backups, smart SKUs, WhatsApp sharing, branded PDF invoices, and live Support & Update Center.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-22",
+      "title": "Folio - Sales Manager v1.0.0",
+      "highlights": [
+        "Direct same-email Google Drive sync with per-account offline isolation",
+        "Apple-minimal dashboard with interactive Transactions & Profit chart",
+        "Collision-free name + variant SKUs and optional untracked stock",
+        "Branded monochrome PDF invoices with owner signature and WhatsApp sharing",
+        "Built-in Support tab with logged-in email bug reporting & update checks"
+      ]
+    }
+  ],
+  "stores": {
+    "webUrl": "",
+    "githubReleaseUrl": "https://github.com/roviquelabs/folio-sales-manager/releases",
+    "androidApkUrl": "",
+    "windowsExeUrl": "",
+    "playStoreUrl": "",
+    "appStoreUrl": ""
+  }
+}

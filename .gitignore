@@ -1,0 +1,9 @@
+node_modules
+dist
+release
+.env
+.env.local
+*.local
+android/.gradle
+android/app/build
+android/build

@@ -1,0 +1,47 @@
+{
+  "name": "folio-sales-manager",
+  "productName": "Folio - Sales Manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Folio - Sales Manager by Rovique Labs: Apple-minimal sales, inventory, and profit ledger with direct Google Drive sync",
+  "main": "desktop/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "test": "node --test tests/*.test.ts",
+    "e2e": "node tests/e2e.mjs",
+    "desktop:run": "npm run build && electron .",
+    "desktop:build": "npm run build && electron-builder --config electron-builder.json",
+    "android:sync": "npm run build && cap sync android",
+    "android:open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@fontsource/inter": "^5.2.5",
+    "jspdf": "^3.0.1",
+    "lucide-react": "^0.475.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "eslint": "^9.22.0",
+    "fake-indexeddb": "^6.0.0",
+    "playwright-core": "^1.51.0",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vite": "^6.2.2"
+  }
+}

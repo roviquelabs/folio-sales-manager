@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Folio - Sales Manager" />
+    <title>Folio - Sales Manager</title>
+    <link rel="icon" type="image/png" href="/app-icon.png" />
+    <link rel="apple-touch-icon" href="/app-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      if (localStorage.theme === "dark") {
+        document.documentElement.classList.add("dark");
+      }
+    </script>
+    <style>
+      .boot-splash{min-height:100dvh;display:grid;place-items:center;padding:24px;background:#f5f5f7;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif}
+      .dark .boot-splash{background:#000;color:#f5f5f7}
+      .boot-inner{display:flex;flex-direction:column;align-items:center;gap:16px;animation:bootIn .45s cubic-bezier(.16,1,.3,1) both}
+      .boot-orb{position:relative;width:76px;height:76px;border-radius:22px;display:grid;place-items:center;padding:12px;background:rgba(255,255,255,.88);box-shadow:0 16px 38px rgba(0,0,0,.08)}
+      .dark .boot-orb{background:rgba(28,28,30,.92);box-shadow:0 20px 44px rgba(0,0,0,.65)}
+      .boot-orb::before{content:"";position:absolute;inset:-2px;border-radius:24px;padding:2px;background:conic-gradient(from 0deg,#007aff,#00c7be,#34c759 38%,transparent 65%,transparent);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:bootSpin 1.65s linear infinite}
+      .boot-orb img{width:100%;height:100%;object-fit:contain;animation:bootFloat 2.4s ease-in-out infinite}
+      .boot-track{width:144px;height:3.5px;border-radius:999px;background:rgba(60,60,67,.12);overflow:hidden;position:relative}
+      .dark .boot-track{background:rgba(255,255,255,.14)}
+      .boot-beam{position:absolute;top:0;bottom:0;width:48%;border-radius:999px;background:linear-gradient(90deg,#007aff,#00c7be);animation:bootSlide 1.4s cubic-bezier(.65,0,.35,1) infinite}
+      @keyframes bootSpin{to{transform:rotate(360deg)}}
+      @keyframes bootFloat{0%,100%{transform:scale(.97)}50%{transform:scale(1.03)}}
+      @keyframes bootSlide{0%{left:-48%}50%{left:54%}100%{left:102%}}
+      @keyframes bootIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="boot-splash" aria-busy="true" aria-label="Loading Folio - Sales Manager">
+        <div class="boot-inner">
+          <div class="boot-orb"><img src="/app-icon.png" alt="Folio" /></div>
+          <div class="boot-track"><div class="boot-beam"></div></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

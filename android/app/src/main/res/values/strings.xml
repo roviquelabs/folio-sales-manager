@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Folio - Sales Manager</string>
+    <string name="title_activity_main">Folio - Sales Manager</string>
+    <string name="package_name">com.roviquelabs.folio</string>
+    <string name="custom_url_scheme">com.roviquelabs.folio</string>
+</resources>

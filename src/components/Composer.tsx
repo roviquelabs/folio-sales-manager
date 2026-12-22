@@ -1,0 +1,1628 @@
+import { useState } from "react";
+import { Minus, Plus, Trash2 } from "lucide-react";
+import { formatMoney, todayISO, toMinor } from "../core/money.ts";
+import {
+  computeLines,
+  generateSku,
+  isSupplierKind,
+  productDisplayName,
+} from "../core/ledger.ts";
+import {
+  CHANNELS,
+  WALLETS,
+  type Channel,
+  type LedgerBook,
+  type OrderLine,
+  type Party,
+  type PartyKind,
+  type Product,
+  type Transaction,
+  type Wallet,
+} from "../core/types.ts";
+
+const CURRENCY_OPTIONS: [string, string][] = [
+  ["INR", "INR · Indian Rupee (₹)"],
+  ["USD", "USD · US Dollar ($)"],
+  ["AED", "AED · UAE Dirham"],
+  ["SAR", "SAR · Saudi Riyal"],
+  ["GBP", "GBP · British Pound (£)"],
+  ["EUR", "EUR · Euro (€)"],
+  ["CAD", "CAD · Canadian Dollar"],
+  ["AUD", "AUD · Australian Dollar"],
+  ["SGD", "SGD · Singapore Dollar"],
+  ["QAR", "QAR · Qatari Riyal"],
+  ["KWD", "KWD · Kuwaiti Dinar"],
+  ["OMR", "OMR · Omani Rial"],
+  ["BHD", "BHD · Bahraini Dinar"],
+  ["MYR", "MYR · Malaysian Ringgit"],
+  ["JPY", "JPY · Japanese Yen (¥)"],
+];
+
+export type ComposerMode =
+  | "Sale"
+  | "Order"
+  | "Purchase"
+  | "Expense"
+  | "Product"
+  | "Party"
+  | "Supplier"
+  | "Profile"
+  | "NewBusiness";
+
+export function Composer({
+  mode,
+  book,
+  editProduct,
+  editParty,
+  editTx,
+  defaultPartyId,
+  onSaveSale,
+  onSavePurchase,
+  onSaveExpense,
+  onSaveProduct,
+  onDeleteProduct,
+  onSaveParty,
+  onDeleteParty,
+  onSaveProfile,
+}: {
+  mode: ComposerMode;
+  book?: LedgerBook;
+  editProduct?: Product;
+  editParty?: Party;
+  editTx?: Transaction;
+  defaultPartyId?: string;
+  onSaveSale: (input: {
+    id?: string;
+    date: string;
+    type: "Sale" | "Order";
+    channel: Channel;
+    orderRef?: string;
+    partyId?: string;
+    customerName?: string;
+    customerPhone?: string;
+    lines: OrderLine[];
+    shippingChargedMinor: number;
+    courierCostMinor: number;
+    commissionMinor: number;
+    packagingCostMinor: number;
+    discountMinor: number;
+    account: Wallet;
+    paidMinor: number;
+    note?: string;
+  }) => Promise<void>;
+  onSavePurchase: (input: {
+    id?: string;
+    date: string;
+    partyId?: string;
+    supplierName?: string;
+    supplierKind?: "Manufacturer" | "Wholesaler" | "Supplier";
+    supplierPhone?: string;
+    lines: OrderLine[];
+    directAmountMinor?: number;
+    directItemName?: string;
+    directQty?: number;
+    discountMinor?: number;
+    account: Wallet;
+    paidMinor: number;
+    note?: string;
+  }) => Promise<void>;
+  onSaveExpense: (input: {
+    id?: string;
+    date: string;
+    category: string;
+    amountMinor: number;
+    account: Wallet;
+    note?: string;
+  }) => Promise<void>;
+  onSaveProduct: (
+    input: Omit<Product, "id" | "updatedAt"> & { id?: string },
+  ) => Promise<Product | void>;
+  onDeleteProduct?: (productId: string) => Promise<void>;
+  onSaveParty: (input: {
+    id?: string;
+    name: string;
+    kind: PartyKind;
+    phone?: string;
+    email?: string;
+    address?: string;
+  }) => Promise<void>;
+  onDeleteParty?: (partyId: string) => Promise<void>;
+  onSaveProfile: (input: {
+    name: string;
+    businessType: string;
+    currency: string;
+    taxEnabled: boolean;
+    taxId?: string;
+    ownerName?: string;
+    phone?: string;
+    address?: string;
+    instagram?: string;
+    paymentDetails?: string;
+    logoDataUrl?: string;
+    signatureDataUrl?: string;
+  }) => Promise<void>;
+}) {
+  const ccy = book?.profile.currency || "INR";
+
+  // Profile state
+  const [bizName, setBizName] = useState(
+    mode === "Profile" ? book?.profile.name || "" : "",
+  );
+  const [bizType, setBizType] = useState(
+    mode === "Profile" ? book?.profile.businessType || "Retail & Online" : "Retail & Online",
+  );
+  const [currency, setCurrency] = useState(
+    mode === "Profile" ? book?.profile.currency || "INR" : "INR",
+  );
+  const [customCurrency, setCustomCurrency] = useState(() => {
+    const initial = mode === "Profile" ? book?.profile.currency || "INR" : "INR";
+    return !CURRENCY_OPTIONS.some(([code]) => code === initial);
+  });
+  const [taxEnabled, setTaxEnabled] = useState(
+    mode === "Profile" ? !!book?.profile.taxEnabled : false,
+  );
+  const [taxId, setTaxId] = useState(
+    mode === "Profile" ? book?.profile.taxId || "" : "",
+  );
+  const isOdourProfile =
+    mode === "Profile" && /odour|\boe\b/i.test(book?.profile.name || "");
+  const [ownerName, setOwnerName] = useState(
+    mode === "Profile"
+      ? book?.profile.ownerName || (isOdourProfile ? "Kashif Khatri" : "")
+      : "",
+  );
+  const [bizPhone, setBizPhone] = useState(
+    mode === "Profile"
+      ? book?.profile.phone || (isOdourProfile ? "+91 9427868790" : "")
+      : "",
+  );
+  const [bizAddress, setBizAddress] = useState(
+    mode === "Profile"
+      ? book?.profile.address ||
+          (isOdourProfile ? "Odour Elixirs, Dhoraji - 360410" : "")
+      : "",
+  );
+  const [bizInstagram, setBizInstagram] = useState(
+    mode === "Profile"
+      ? book?.profile.instagram || (isOdourProfile ? "@odourelixirs" : "")
+      : "",
+  );
+  const [paymentDetails, setPaymentDetails] = useState(
+    mode === "Profile" ? book?.profile.paymentDetails || "" : "",
+  );
+  const [logoDataUrl, setLogoDataUrl] = useState(
+    mode === "Profile" ? book?.profile.logoDataUrl || "" : "",
+  );
+  const [signatureDataUrl, setSignatureDataUrl] = useState(
+    mode === "Profile" ? book?.profile.signatureDataUrl || "" : "",
+  );
+
+  // Product state
+  const isEditingProduct = !!editProduct?.id;
+  const [itemName, setItemName] = useState(editProduct?.name || "");
+  const [variant, setVariant] = useState(editProduct?.variant || "");
+  const [sku, setSku] = useState(() =>
+    editProduct && !editProduct.id
+      ? generateSku(editProduct.name, book?.products || [])
+      : editProduct?.sku || "",
+  );
+  const [skuEdited, setSkuEdited] = useState(!!editProduct?.id && !!editProduct?.sku);
+  const [itemCategory, setItemCategory] = useState(editProduct?.category || "General");
+  const [unit, setUnit] = useState(editProduct?.unit || "pcs");
+  const [cost, setCost] = useState(
+    editProduct ? (editProduct.costMinor / 100).toFixed(2) : "",
+  );
+  const [price, setPrice] = useState(
+    editProduct ? (editProduct.priceMinor / 100).toFixed(2) : "",
+  );
+  const [taxRate, setTaxRate] = useState(String(editProduct?.taxRate ?? 0));
+  const [stock, setStock] = useState(() =>
+    editProduct && editProduct.id && editProduct.trackStock !== false
+      ? String(editProduct.stock)
+      : "",
+  );
+  const [minStock, setMinStock] = useState(() =>
+    editProduct && editProduct.id && editProduct.trackStock !== false
+      ? String(editProduct.minStock)
+      : "",
+  );
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  // Party state
+  const isEditingParty = !!editParty?.id;
+  const isEditingTx = !!editTx?.id;
+  const [partyName, setPartyName] = useState(editParty?.name || "");
+  const [partyKind, setPartyKind] = useState<PartyKind>(
+    editParty?.kind || (mode === "Supplier" ? "Wholesaler" : "Customer"),
+  );
+  const [phone, setPhone] = useState(editParty?.phone || "");
+  const [email, setEmail] = useState(editParty?.email || "");
+  const [address, setAddress] = useState(editParty?.address || "");
+
+  // Transaction shared state
+  const [date, setDate] = useState(editTx?.date || todayISO());
+  const [txKind, setTxKind] = useState<"Sale" | "Order">(
+    editTx?.type === "Order" ? "Order" : mode === "Order" ? "Order" : "Sale",
+  );
+  const [channel, setChannel] = useState<Channel>(editTx?.channel || "In store");
+  const [orderRef, setOrderRef] = useState(editTx?.orderRef || "");
+  const [partyId, setPartyId] = useState(editTx?.partyId || defaultPartyId || "");
+  const [supplierName, setSupplierName] = useState("");
+  const [supplierKind, setSupplierKind] = useState<
+    "Wholesaler" | "Manufacturer" | "Supplier"
+  >("Wholesaler");
+  const [supplierPhone, setSupplierPhone] = useState("");
+  const [customerName, setCustomerName] = useState(
+    editTx && editTx.partyName && editTx.partyName !== "Walk-in"
+      ? editTx.partyName
+      : "",
+  );
+  const [customerPhone, setCustomerPhone] = useState(editTx?.partyPhone || "");
+  const [account, setAccount] = useState<Wallet>(editTx?.account || "Cash");
+  const [paymentMode, setPaymentMode] = useState<"Paid" | "Partial" | "Credit">(
+    editTx
+      ? editTx.status === "Credit" || editTx.paidMinor === 0
+        ? "Credit"
+        : editTx.paidMinor < editTx.totalMinor
+          ? "Partial"
+          : "Paid"
+      : "Paid",
+  );
+  const [paidInput, setPaidInput] = useState(
+    editTx ? (editTx.paidMinor / 100).toFixed(2) : "0",
+  );
+  const [shipping, setShipping] = useState(
+    editTx?.shippingChargedMinor
+      ? (editTx.shippingChargedMinor / 100).toFixed(2)
+      : "0",
+  );
+  const [courier, setCourier] = useState(
+    editTx?.courierCostMinor
+      ? (editTx.courierCostMinor / 100).toFixed(2)
+      : "0",
+  );
+  const [commission, setCommission] = useState(
+    editTx?.commissionMinor
+      ? (editTx.commissionMinor / 100).toFixed(2)
+      : "0",
+  );
+  const [packing, setPacking] = useState(
+    editTx?.packagingCostMinor
+      ? (editTx.packagingCostMinor / 100).toFixed(2)
+      : "0",
+  );
+  const [discount, setDiscount] = useState(
+    editTx?.discountMinor ? (editTx.discountMinor / 100).toFixed(2) : "",
+  );
+  const [expCategory, setExpCategory] = useState(
+    editTx?.type === "Expense" ? editTx.category || "General" : "Shipping",
+  );
+  const [expAmount, setExpAmount] = useState(
+    editTx?.type === "Expense" ? (editTx.totalMinor / 100).toFixed(2) : "",
+  );
+  const [note, setNote] = useState(editTx?.note || "");
+  const [lines, setLines] = useState<OrderLine[]>(
+    editTx ? editTx.lines.map((l) => ({ ...l })) : [],
+  );
+  const [search, setSearch] = useState("");
+
+  // Quick inline raw-material / item creator inside Purchase
+  const [showQuickItem, setShowQuickItem] = useState(false);
+  const [quickName, setQuickName] = useState("");
+  const [quickUnit, setQuickUnit] = useState("pcs");
+  const [quickCost, setQuickCost] = useState("");
+  const [quickSell, setQuickSell] = useState("");
+  const [purchaseAmount, setPurchaseAmount] = useState(
+    editTx?.type === "Purchase" && editTx.lines.length === 0
+      ? (editTx.subtotalMinor / 100).toFixed(2)
+      : "",
+  );
+  const [purchaseItemDesc, setPurchaseItemDesc] = useState("");
+  const [purchaseQty, setPurchaseQty] = useState("1");
+  const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
+
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const products = book?.products || [];
+  const filteredProducts = products.filter((p) =>
+    `${p.name} ${p.variant || ""} ${p.sku} ${p.category}`
+      .toLowerCase()
+      .includes(search.toLowerCase()),
+  );
+
+  function addLine(p: Product) {
+    const idx = lines.findIndex((l) => l.productId === p.id);
+    if (idx >= 0) {
+      setLines(
+        lines.map((l, i) => (i === idx ? { ...l, qty: l.qty + 1 } : l)),
+      );
+      return;
+    }
+    setLines([
+      ...lines,
+      {
+        productId: p.id,
+        productName: productDisplayName(p),
+        qty: 1,
+        unitPriceMinor: mode === "Purchase" ? p.costMinor : p.priceMinor,
+        unitCostMinor: p.costMinor,
+        discountMinor: 0,
+        taxRate: p.taxRate,
+      },
+    ]);
+  }
+
+  let liveTotalMinor = 0;
+  let liveProfitMinor = 0;
+  if ((mode === "Sale" || mode === "Order" || mode === "Purchase") && book) {
+    try {
+      const { subtotalMinor, taxMinor, cogsMinor } = computeLines(
+        lines,
+        book.profile.taxEnabled,
+      );
+      const baseSubtotal =
+        mode === "Purchase" && lines.length === 0
+          ? toMinor(purchaseAmount || "0")
+          : subtotalMinor;
+      const ship = mode === "Purchase" ? 0 : toMinor(shipping || "0");
+      const disc = toMinor(discount || "0");
+      liveTotalMinor = Math.max(0, baseSubtotal + taxMinor + ship - disc);
+      const costs =
+        mode === "Purchase"
+          ? 0
+          : toMinor(courier || "0") + toMinor(commission || "0") + toMinor(packing || "0");
+      liveProfitMinor = baseSubtotal + ship - disc - cogsMinor - costs;
+    } catch {
+      liveTotalMinor = 0;
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      if (mode === "Profile" || mode === "NewBusiness") {
+        await onSaveProfile({
+          name: bizName,
+          businessType: bizType,
+          currency,
+          taxEnabled,
+          taxId,
+          ownerName: ownerName.trim() || undefined,
+          phone: bizPhone.trim() || undefined,
+          address: bizAddress.trim() || undefined,
+          instagram: bizInstagram.trim() || undefined,
+          paymentDetails: paymentDetails.trim() || undefined,
+          logoDataUrl: logoDataUrl || undefined,
+          signatureDataUrl: signatureDataUrl || undefined,
+        });
+      } else if (mode === "Product") {
+        const hasStock = stock.trim() !== "";
+        await onSaveProduct({
+          id: editProduct?.id || undefined,
+          name: itemName,
+          variant,
+          sku,
+          category: itemCategory,
+          unit: unit.trim() || "pcs",
+          costMinor: toMinor(cost || "0"),
+          priceMinor: toMinor(price || "0"),
+          taxRate: Number(taxRate) || 0,
+          stock: hasStock ? Number(stock) || 0 : 0,
+          minStock: minStock.trim() !== "" ? Number(minStock) || 0 : 0,
+          trackStock: hasStock,
+        });
+      } else if (mode === "Party" || mode === "Supplier") {
+        await onSaveParty({
+          id: editParty?.id || undefined,
+          name: partyName,
+          kind: partyKind,
+          phone,
+          email,
+          address,
+        });
+      } else if (mode === "Expense") {
+        await onSaveExpense({
+          id: editTx?.id || undefined,
+          date,
+          category: expCategory,
+          amountMinor: toMinor(expAmount),
+          account,
+          note,
+        });
+      } else if (mode === "Purchase") {
+        const paidMinor =
+          paymentMode === "Paid"
+            ? liveTotalMinor
+            : paymentMode === "Credit"
+              ? 0
+              : toMinor(paidInput || "0");
+        await onSavePurchase({
+          id: editTx?.id || undefined,
+          date,
+          partyId: partyId || undefined,
+          supplierName: !partyId ? supplierName.trim() || undefined : undefined,
+          supplierKind: !partyId ? supplierKind : undefined,
+          supplierPhone: !partyId ? supplierPhone.trim() || undefined : undefined,
+          lines,
+          directAmountMinor:
+            lines.length === 0 ? toMinor(purchaseAmount || "0") : undefined,
+          directItemName:
+            lines.length === 0 ? purchaseItemDesc.trim() || undefined : undefined,
+          directQty:
+            lines.length === 0 ? Number(purchaseQty) || 1 : undefined,
+          discountMinor: toMinor(discount || "0"),
+          account,
+          paidMinor,
+          note,
+        });
+      } else {
+        const paidMinor =
+          txKind === "Order" || paymentMode === "Credit"
+            ? 0
+            : paymentMode === "Paid"
+              ? liveTotalMinor
+              : toMinor(paidInput || "0");
+        await onSaveSale({
+          id: editTx?.id || undefined,
+          date,
+          type: txKind,
+          channel,
+          orderRef,
+          partyId: partyId || undefined,
+          customerName: customerName.trim() || undefined,
+          customerPhone: customerPhone.trim() || undefined,
+          lines,
+          shippingChargedMinor: toMinor(shipping || "0"),
+          courierCostMinor: toMinor(courier || "0"),
+          commissionMinor: toMinor(commission || "0"),
+          packagingCostMinor: toMinor(packing || "0"),
+          discountMinor: toMinor(discount || "0"),
+          account,
+          paidMinor,
+          note,
+        });
+      }
+    } catch (error) {
+      setErr((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="stack" onSubmit={handleSubmit}>
+      {(mode === "Profile" || mode === "NewBusiness") && (
+        <div className="form-grid">
+          <label className="field full">
+            Business name
+            <input
+              required
+              value={bizName}
+              onChange={(e) => setBizName(e.target.value)}
+              placeholder="e.g. Odour Elixirs"
+            />
+          </label>
+          <label className="field">
+            Business type
+            <select value={bizType} onChange={(e) => setBizType(e.target.value)}>
+              <option>Retail &amp; Online</option>
+              <option>Perfume &amp; Cosmetics</option>
+              <option>Apparel &amp; Fashion</option>
+              <option>Food &amp; Grocery</option>
+              <option>Electronics &amp; Gadgets</option>
+              <option>Handmade &amp; D2C</option>
+              <option>Wholesale &amp; Distribution</option>
+              <option>Pharmacy &amp; Wellness</option>
+              <option>Services</option>
+              <option>Other</option>
+            </select>
+          </label>
+          <label className="field">
+            Currency
+            <select
+              value={customCurrency ? "__CUSTOM__" : currency}
+              onChange={(e) => {
+                if (e.target.value === "__CUSTOM__") {
+                  setCustomCurrency(true);
+                } else {
+                  setCustomCurrency(false);
+                  setCurrency(e.target.value);
+                }
+              }}
+            >
+              {CURRENCY_OPTIONS.map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+              <option value="__CUSTOM__">Other currency code…</option>
+            </select>
+          </label>
+          {customCurrency && (
+            <label className="field">
+              Custom ISO currency code
+              <input
+                required
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                placeholder="e.g. CHF, BDT, PKR"
+                maxLength={3}
+                pattern="[A-Z]{3}"
+              />
+            </label>
+          )}
+          <label className="field">
+            Tax / GST registered
+            <select
+              value={taxEnabled ? "Yes" : "No"}
+              onChange={(e) => setTaxEnabled(e.target.value === "Yes")}
+            >
+              <option value="No">No</option>
+              <option value="Yes">Yes</option>
+            </select>
+          </label>
+          {taxEnabled && (
+            <label className="field">
+              GSTIN / Tax ID
+              <input value={taxId} onChange={(e) => setTaxId(e.target.value)} />
+            </label>
+          )}
+          {mode === "Profile" && (
+            <>
+              <label className="field">
+                Owner name (for invoice sign)
+                <input
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                  placeholder="e.g. Kashif Khatri"
+                />
+              </label>
+              <label className="field">
+                Business phone
+                <input
+                  value={bizPhone}
+                  onChange={(e) => setBizPhone(e.target.value)}
+                  placeholder="e.g. +91 9427868790"
+                />
+              </label>
+              <label className="field">
+                Instagram
+                <input
+                  value={bizInstagram}
+                  onChange={(e) => setBizInstagram(e.target.value)}
+                  placeholder="e.g. @odourelixirs"
+                />
+              </label>
+              <label className="field full">
+                Business address
+                <input
+                  value={bizAddress}
+                  onChange={(e) => setBizAddress(e.target.value)}
+                  placeholder="Address shown on PDF invoices"
+                />
+              </label>
+              <label className="field full">
+                Payment details / terms
+                <input
+                  value={paymentDetails}
+                  onChange={(e) => setPaymentDetails(e.target.value)}
+                  placeholder="UPI ID, bank details, or payment terms"
+                />
+              </label>
+              <label className="field">
+                Brand logo (PNG/JPEG, optional)
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () =>
+                      setLogoDataUrl(String(reader.result || ""));
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+              <label className="field">
+                Custom owner signature (PNG/JPEG, optional)
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () =>
+                      setSignatureDataUrl(String(reader.result || ""));
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+            </>
+          )}
+        </div>
+      )}
+
+      {mode === "Product" && (
+        <div className="form-grid">
+          <label className="field">
+            Product name
+            <input
+              required
+              value={itemName}
+              onChange={(e) => {
+                const nextName = e.target.value;
+                setItemName(nextName);
+                if (!skuEdited) {
+                  setSku(
+                    generateSku(
+                      nextName,
+                      book?.products || [],
+                      editProduct?.id,
+                      variant,
+                    ),
+                  );
+                }
+              }}
+              placeholder="e.g. Mareva"
+            />
+          </label>
+          <label className="field">
+            Variant (optional)
+            <input
+              value={variant}
+              onChange={(e) => {
+                const nextVar = e.target.value;
+                setVariant(nextVar);
+                if (!skuEdited) {
+                  setSku(
+                    generateSku(
+                      itemName,
+                      book?.products || [],
+                      editProduct?.id,
+                      nextVar,
+                    ),
+                  );
+                }
+              }}
+              placeholder="e.g. 8ml, 30ml, XL, 500g"
+            />
+          </label>
+          <label className="field">
+            Purchase cost ({ccy})
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="0.00"
+              value={cost}
+              onChange={(e) => setCost(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            Selling price ({ccy})
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="0.00"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            Current stock (optional)
+            <input
+              type="number"
+              step="0.001"
+              min="0"
+              placeholder="Leave blank if untracked"
+              value={stock}
+              onChange={(e) => setStock(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            Low stock alert (optional)
+            <input
+              type="number"
+              step="0.001"
+              min="0"
+              placeholder="Optional"
+              value={minStock}
+              onChange={(e) => setMinStock(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            SKU
+            <input
+              value={sku}
+              placeholder="Auto from name"
+              onChange={(e) => {
+                setSkuEdited(true);
+                setSku(e.target.value.toUpperCase());
+              }}
+              onBlur={() => {
+                if (!sku.trim() && itemName.trim()) {
+                  setSkuEdited(false);
+                  setSku(
+                    generateSku(
+                      itemName,
+                      book?.products || [],
+                      editProduct?.id,
+                      variant,
+                    ),
+                  );
+                }
+              }}
+            />
+          </label>
+          <label className="field">
+            Unit
+            <input value={unit} onChange={(e) => setUnit(e.target.value)} />
+          </label>
+          <label className="field">
+            Category
+            <input
+              value={itemCategory}
+              onChange={(e) => setItemCategory(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            Tax %
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              value={taxRate}
+              onChange={(e) => setTaxRate(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+
+      {(mode === "Party" || mode === "Supplier") && (
+        <div className="form-grid">
+          <label className="field full">
+            {mode === "Supplier" ? "Manufacturer / Wholesaler name" : "Name"}
+            <input
+              required
+              value={partyName}
+              onChange={(e) => setPartyName(e.target.value)}
+              placeholder={
+                mode === "Supplier"
+                  ? "e.g. Royal Glass Bottles / Aroma Essence"
+                  : undefined
+              }
+            />
+          </label>
+          <label className="field">
+            Account type
+            <select
+              value={partyKind}
+              onChange={(e) => setPartyKind(e.target.value as PartyKind)}
+            >
+              <option value="Wholesaler">Wholesaler</option>
+              <option value="Manufacturer">Manufacturer</option>
+              <option value="Supplier">Supplier</option>
+              <option value="Customer">Customer</option>
+              <option value="Both">Both</option>
+            </select>
+          </label>
+          <label className="field">
+            Phone
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+          </label>
+          <label className="field">
+            Email
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            Address
+            <input
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+
+      {mode === "Expense" && (
+        <div className="form-grid">
+          <label className="field">
+            Date
+            <input
+              type="date"
+              required
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            Category
+            <input
+              required
+              value={expCategory}
+              onChange={(e) => setExpCategory(e.target.value)}
+              placeholder="Ads, Packaging, Rent..."
+            />
+          </label>
+          <label className="field">
+            Amount ({ccy})
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              value={expAmount}
+              onChange={(e) => setExpAmount(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            Paid from
+            <select
+              value={account}
+              onChange={(e) => setAccount(e.target.value as Wallet)}
+            >
+              {WALLETS.map((w) => (
+                <option key={w}>{w}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field full">
+            Notes
+            <input value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+        </div>
+      )}
+
+      {(mode === "Sale" || mode === "Order" || mode === "Purchase") && book && (
+        <div className="stack">
+          <div className="form-grid">
+            <label className="field">
+              Date
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </label>
+            {mode !== "Purchase" ? (
+              <label className="field">
+                Record type
+                <select
+                  value={txKind}
+                  onChange={(e) => setTxKind(e.target.value as "Sale" | "Order")}
+                >
+                  <option value="Sale">Sale (Invoice)</option>
+                  <option value="Order">Unbilled Order</option>
+                </select>
+              </label>
+            ) : (
+              <label className="field">
+                Manufacturer / Wholesaler
+                <select
+                  value={partyId}
+                  onChange={(e) => setPartyId(e.target.value)}
+                >
+                  <option value="">+ New / Walk-in supplier</option>
+                  {book.parties
+                    .filter((p) => isSupplierKind(p.kind))
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.kind})
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+
+            {mode === "Purchase" && !partyId && (
+              <>
+                <label className="field">
+                  Supplier name (creates account)
+                  <input
+                    list="folio-suppliers"
+                    value={supplierName}
+                    onChange={(e) => setSupplierName(e.target.value)}
+                    placeholder="e.g. Royal Bottles / Wholesale"
+                  />
+                  <datalist id="folio-suppliers">
+                    {book.parties
+                      .filter((p) => isSupplierKind(p.kind))
+                      .map((p) => (
+                        <option key={p.id} value={p.name} />
+                      ))}
+                  </datalist>
+                </label>
+                <label className="field">
+                  Supplier type
+                  <select
+                    value={supplierKind}
+                    onChange={(e) =>
+                      setSupplierKind(
+                        e.target.value as
+                          | "Wholesaler"
+                          | "Manufacturer"
+                          | "Supplier",
+                      )
+                    }
+                  >
+                    <option value="Wholesaler">Wholesaler</option>
+                    <option value="Manufacturer">Manufacturer</option>
+                    <option value="Supplier">Supplier</option>
+                  </select>
+                </label>
+                <label className="field">
+                  Supplier phone (optional)
+                  <input
+                    type="tel"
+                    value={supplierPhone}
+                    onChange={(e) => setSupplierPhone(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </label>
+              </>
+            )}
+
+            {mode !== "Purchase" && (
+              <>
+                <label className="field">
+                  Sales channel
+                  <select
+                    value={channel}
+                    onChange={(e) => setChannel(e.target.value as Channel)}
+                  >
+                    {CHANNELS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Order reference
+                  <input
+                    value={orderRef}
+                    onChange={(e) => setOrderRef(e.target.value)}
+                    placeholder="e.g. IG-2041"
+                  />
+                </label>
+                <label className="field">
+                  Customer name (optional)
+                  <input
+                    list="folio-customers"
+                    value={customerName}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomerName(val);
+                      const match = book.parties.find(
+                        (p) => p.name.toLowerCase() === val.trim().toLowerCase(),
+                      );
+                      if (match?.phone && !customerPhone) {
+                        setCustomerPhone(match.phone);
+                      }
+                    }}
+                    placeholder="Walk-in or enter customer name"
+                  />
+                  <datalist id="folio-customers">
+                    {book.parties.map((p) => (
+                      <option key={p.id} value={p.name} />
+                    ))}
+                  </datalist>
+                </label>
+                <label className="field">
+                  Customer phone (optional)
+                  <input
+                    type="tel"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="WhatsApp number (e.g. 9876543210)"
+                  />
+                </label>
+              </>
+            )}
+          </div>
+
+          {mode === "Purchase" && lines.length === 0 && (
+            <div
+              className="surface stack"
+              style={{ padding: 14, borderRadius: 16, gap: 10 }}
+            >
+              <strong style={{ fontSize: 13 }}>
+                Direct purchase amount (or pick items below)
+              </strong>
+              <div className="form-grid">
+                <label className="field">
+                  Purchase amount ({ccy})
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={purchaseAmount}
+                    onChange={(e) => setPurchaseAmount(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Qty (if adding to Stock)
+                  <input
+                    type="number"
+                    min="0.001"
+                    step="any"
+                    value={purchaseQty}
+                    onChange={(e) => setPurchaseQty(e.target.value)}
+                  />
+                </label>
+                <label className="field full">
+                  Item / Raw material name (optional, auto-adds to Stock)
+                  <input
+                    value={purchaseItemDesc}
+                    onChange={(e) => setPurchaseItemDesc(e.target.value)}
+                    placeholder="e.g. 50ml Glass Bottles, Oud Oil 1L"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Product Picker */}
+          <div className="stack" style={{ gap: 8 }}>
+            <div className="between" style={{ gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12, fontWeight: 500, color: "var(--ink-2)" }}>
+                {mode === "Purchase"
+                  ? "Select items or raw materials (auto-links to Stock)"
+                  : "Add items"}
+              </span>
+              {mode === "Purchase" && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setShowQuickItem((v) => !v)}
+                >
+                  <Plus size={13} />
+                  {showQuickItem ? "Close quick item" : "New raw material / item"}
+                </button>
+              )}
+            </div>
+
+            {mode === "Purchase" && showQuickItem && (
+              <div
+                className="surface stack"
+                style={{ padding: 12, borderRadius: 14, background: "var(--subtle)" }}
+              >
+                <div className="form-grid">
+                  <label className="field">
+                    Item / Raw material name
+                    <input
+                      value={quickName}
+                      onChange={(e) => setQuickName(e.target.value)}
+                      placeholder="e.g. 50ml Glass Bottle"
+                    />
+                  </label>
+                  <label className="field">
+                    Unit
+                    <input
+                      value={quickUnit}
+                      onChange={(e) => setQuickUnit(e.target.value)}
+                      placeholder="pcs, ml, kg"
+                    />
+                  </label>
+                  <label className="field">
+                    Purchase rate ({ccy})
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={quickCost}
+                      onChange={(e) => setQuickCost(e.target.value)}
+                      placeholder="0.00"
+                    />
+                  </label>
+                  <label className="field">
+                    Selling price (optional)
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={quickSell}
+                      onChange={(e) => setQuickSell(e.target.value)}
+                      placeholder="0.00"
+                    />
+                  </label>
+                </div>
+                <div className="strip">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      if (!quickName.trim()) {
+                        setErr("Enter item name first");
+                        return;
+                      }
+                      setErr("");
+                      const created = await onSaveProduct({
+                        name: quickName.trim(),
+                        sku: "",
+                        category: "Raw Material",
+                        unit: quickUnit.trim() || "pcs",
+                        costMinor: toMinor(quickCost || "0"),
+                        priceMinor: toMinor(quickSell || "0"),
+                        taxRate: 0,
+                        stock: 0,
+                        minStock: 0,
+                        trackStock: true,
+                      });
+                      if (created) {
+                        addLine(created);
+                      }
+                      setQuickName("");
+                      setQuickCost("");
+                      setQuickSell("");
+                      setShowQuickItem(false);
+                    }}
+                  >
+                    Add to Stock &amp; Bill
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <label className="field">
+              <input
+                placeholder="Filter products…"
+                aria-label="Add items"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <div className="strip">
+              {filteredProducts.slice(0, 18).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => addLine(p)}
+                >
+                  <Plus size={14} />
+                  {productDisplayName(p)}
+                  {p.trackStock !== false ? ` (${p.stock})` : ""}
+                </button>
+              ))}
+              {!filteredProducts.length && (
+                <span className="muted">
+                  Add products in Stock first.
+                </span>
+              )}
+            </div>
+          </div>
+
+          {lines.map((l, i) => {
+            const lineTotalMinor = Math.max(
+              0,
+              Math.round(l.qty * l.unitPriceMinor) - l.discountMinor,
+            );
+            const stepQty = (delta: number) => {
+              const next = Math.max(1, Number((l.qty + delta).toFixed(3)));
+              setLines(
+                lines.map((x, j) => (j === i ? { ...x, qty: next } : x)),
+              );
+            };
+            return (
+              <div className="line-card" key={l.productId}>
+                <div className="between">
+                  <strong style={{ fontSize: 13.5 }}>{l.productName}</strong>
+                  <div className="strip">
+                    <strong style={{ fontSize: 13.5 }}>
+                      {formatMoney(lineTotalMinor, ccy)}
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost"
+                      aria-label="Remove item"
+                      onClick={() => setLines(lines.filter((_, j) => j !== i))}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="line-controls">
+                  <div className="field">
+                    <span>Qty</span>
+                    <div className="qty-stepper">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${l.productName} quantity`}
+                        disabled={l.qty <= 1}
+                        onClick={() => stepQty(-1)}
+                      >
+                        <Minus size={15} />
+                      </button>
+                      <input
+                        type="number"
+                        aria-label={`${l.productName} quantity`}
+                        inputMode="decimal"
+                        min="0.001"
+                        step="any"
+                        value={l.qty || ""}
+                        onChange={(e) =>
+                          setLines(
+                            lines.map((x, j) =>
+                              j === i
+                                ? { ...x, qty: Number(e.target.value) || 0 }
+                                : x,
+                            ),
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Increase ${l.productName} quantity`}
+                        onClick={() => stepQty(1)}
+                      >
+                        <Plus size={15} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <label className="field">
+                    {mode === "Purchase" ? `Rate (${ccy})` : `Price (${ccy})`}
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={l.unitPriceMinor ? String(l.unitPriceMinor / 100) : ""}
+                      onChange={(e) =>
+                        setLines(
+                          lines.map((x, j) =>
+                            j === i
+                              ? { ...x, unitPriceMinor: toMinor(e.target.value) }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  {mode === "Purchase" && (
+                    <label className="field">
+                      Amount ({ccy})
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        aria-label={`${l.productName} amount`}
+                        value={
+                          amountDrafts[l.productId] ??
+                          (l.qty * l.unitPriceMinor
+                            ? String(Math.round(l.qty * l.unitPriceMinor) / 100)
+                            : "")
+                        }
+                        onFocus={(e) =>
+                          setAmountDrafts((d) => ({
+                            ...d,
+                            [l.productId]: e.target.value,
+                          }))
+                        }
+                        onBlur={() =>
+                          setAmountDrafts((d) => {
+                            const next = { ...d };
+                            delete next[l.productId];
+                            return next;
+                          })
+                        }
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setAmountDrafts((d) => ({ ...d, [l.productId]: raw }));
+                          const totalM = toMinor(raw || "0");
+                          const qty = Math.max(0.001, l.qty || 1);
+                          setLines(
+                            lines.map((x, j) =>
+                              j === i
+                                ? { ...x, unitPriceMinor: Math.round(totalM / qty) }
+                                : x,
+                            ),
+                          );
+                        }}
+                      />
+                    </label>
+                  )}
+                  <label className="field">
+                    Discount (optional)
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      aria-label={`${l.productName} discount`}
+                      value={l.discountMinor ? String(l.discountMinor / 100) : ""}
+                      onChange={(e) =>
+                        setLines(
+                          lines.map((x, j) =>
+                            j === i
+                              ? {
+                                  ...x,
+                                  discountMinor: toMinor(e.target.value || "0"),
+                                }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+            );
+          })}
+
+          {mode !== "Purchase" && (
+            <div
+              className="surface stack"
+              style={{ padding: 14, borderRadius: 16, gap: 10 }}
+            >
+              <strong style={{ fontSize: 13 }}>
+                Shipping &amp; channel costs
+              </strong>
+              <div className="form-grid">
+                <label className="field">
+                  Shipping charged buyer
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={shipping}
+                    onChange={(e) => setShipping(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Courier paid
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={courier}
+                    onChange={(e) => setCourier(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Platform commission
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={commission}
+                    onChange={(e) => setCommission(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Packaging cost
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={packing}
+                    onChange={(e) => setPacking(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Discount (optional)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={discount}
+                    onChange={(e) => setDiscount(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Account
+                  <select
+                    value={account}
+                    onChange={(e) => setAccount(e.target.value as Wallet)}
+                  >
+                    {WALLETS.map((w) => (
+                      <option key={w}>{w}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {(mode === "Purchase" || txKind === "Sale") && (
+            <div className="form-grid">
+              {mode === "Purchase" && (
+                <>
+                  <label className="field">
+                    Discount (optional)
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={discount}
+                      onChange={(e) => setDiscount(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    Account
+                    <select
+                      value={account}
+                      onChange={(e) => setAccount(e.target.value as Wallet)}
+                    >
+                      {WALLETS.map((w) => (
+                        <option key={w}>{w}</option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+              <label className="field">
+                Payment
+                <select
+                  value={paymentMode}
+                  onChange={(e) =>
+                    setPaymentMode(
+                      e.target.value as "Paid" | "Partial" | "Credit",
+                    )
+                  }
+                >
+                  <option>Paid</option>
+                  <option>Partial</option>
+                  <option>Credit</option>
+                </select>
+              </label>
+              {paymentMode === "Partial" && (
+                <label className="field">
+                  Paid now
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={paidInput}
+                    onChange={(e) => setPaidInput(e.target.value)}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          <label className="field">
+            Notes
+            <input value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+
+          <div
+            className="between"
+            style={{
+              padding: "12px 14px",
+              borderRadius: 14,
+              background: "var(--bg)",
+              border: "1px solid var(--line)",
+            }}
+          >
+            {mode !== "Purchase" ? (
+              <span className="muted">
+                Est. profit{" "}
+                <strong
+                  style={{
+                    color:
+                      liveProfitMinor >= 0 ? "var(--green)" : "var(--red)",
+                  }}
+                >
+                  {formatMoney(liveProfitMinor, ccy)}
+                </strong>
+              </span>
+            ) : (
+              <span className="muted">Purchase total</span>
+            )}
+            <strong style={{ fontSize: 17 }}>
+              {formatMoney(liveTotalMinor, ccy)}
+            </strong>
+          </div>
+        </div>
+      )}
+
+      {err && (
+        <p className="alert-banner" role="alert" style={{ margin: 0 }}>
+          {err}
+        </p>
+      )}
+
+      <div
+        className="between"
+        style={{
+          paddingTop: 12,
+          borderTop: "1px solid var(--line)",
+        }}
+      >
+        <div>
+          {((mode === "Product" && isEditingProduct && onDeleteProduct) ||
+            ((mode === "Party" || mode === "Supplier") &&
+              isEditingParty &&
+              onDeleteParty)) &&
+            (confirmRemove ? (
+              <div className="strip">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      if (mode === "Product" && editProduct && onDeleteProduct) {
+                        await onDeleteProduct(editProduct.id);
+                      } else if (editParty && onDeleteParty) {
+                        await onDeleteParty(editParty.id);
+                      }
+                    } catch (err) {
+                      setErr((err as Error).message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Confirm move to Trash
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setConfirmRemove(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => setConfirmRemove(true)}
+              >
+                {mode === "Product" ? "Remove product" : "Remove account"}
+              </button>
+            ))}
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {mode === "NewBusiness" || (mode === "Profile" && !book)
+            ? "Create business"
+            : mode === "Profile"
+              ? "Save settings"
+              : mode === "Product"
+                ? isEditingProduct
+                  ? "Update product"
+                  : "Save product"
+                : mode === "Party" || mode === "Supplier"
+                  ? isEditingParty
+                    ? "Update account"
+                    : "Save account"
+                  : mode === "Expense"
+                    ? isEditingTx
+                      ? "Update expense"
+                      : "Save expense"
+                    : mode === "Purchase"
+                      ? isEditingTx
+                        ? "Update purchase"
+                        : "Save purchase"
+                      : txKind === "Order"
+                        ? isEditingTx
+                          ? "Update order"
+                          : "Save order"
+                        : isEditingTx
+                          ? "Update sale"
+                          : "Save sale"}
+        </button>
+      </div>
+    </form>
+  );
+}

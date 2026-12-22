@@ -1,0 +1,32 @@
+{
+  "appId": "com.roviquelabs.folio",
+  "productName": "Folio - Sales Manager",
+  "copyright": "Copyright © 2026 Rovique Labs",
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "desktop/**/*"
+  ],
+  "icon": "public/app-icon.png",
+  "win": {
+    "target": [
+      "nsis",
+      "portable"
+    ]
+  },
+  "mac": {
+    "category": "public.app-category.business",
+    "target": [
+      "dmg",
+      "zip"
+    ]
+  },
+  "linux": {
+    "target": [
+      "AppImage"
+    ],
+    "category": "Office"
+  }
+}
