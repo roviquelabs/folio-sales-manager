@@ -276,15 +276,15 @@ export function App() {
   const [showAdmin, setShowAdmin] = useState(() => {
     if (typeof window === "undefined") return false;
     return (
-      window.location.pathname === "/admin" ||
+      /^\/admin\/?$/i.test(window.location.pathname) ||
       new URLSearchParams(window.location.search).get("admin") === "1"
     );
   });
   const [legalDoc, setLegalDoc] = useState<"privacy" | "terms" | null>(() => {
     if (typeof window === "undefined") return null;
     const p = window.location.pathname.toLowerCase();
-    if (p === "/privacy" || p === "/privacy.html") return "privacy";
-    if (p === "/terms" || p === "/terms.html") return "terms";
+    if (/^\/privacy(\.html)?\/?$/.test(p)) return "privacy";
+    if (/^\/terms(\.html)?\/?$/.test(p)) return "terms";
     return null;
   });
   const [showTour, setShowTour] = useState(
@@ -775,7 +775,7 @@ export function App() {
               setShowAdmin(false);
               if (
                 typeof window !== "undefined" &&
-                (window.location.pathname === "/admin" ||
+                (/^\/admin\/?$/i.test(window.location.pathname) ||
                   new URLSearchParams(window.location.search).has("admin"))
               ) {
                 window.history.replaceState({}, "", "/");
