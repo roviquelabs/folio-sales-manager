@@ -451,6 +451,8 @@ html.dark .brand-wordmark .logo-light {
 .shell {
   display: flex;
   min-height: 100dvh;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .sidebar {
@@ -620,6 +622,10 @@ html.dark .brand-wordmark .logo-light {
   font-weight: 600;
   color: var(--ink-2);
   white-space: nowrap;
+}
+
+.sync-label-mobile {
+  display: none;
 }
 
 .sync-dot {
@@ -925,13 +931,13 @@ html.dark .brand-wordmark .logo-light {
 
 .tour-card {
   width: 100%;
-  max-width: 560px;
-  max-height: min(88dvh, 720px);
+  max-width: 520px;
+  max-height: min(88dvh, 680px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 24px;
+  gap: 16px;
+  padding: 22px;
   border-radius: 26px;
   border: 1px solid var(--line-strong);
   background: var(--card);
@@ -942,17 +948,17 @@ html.dark .brand-wordmark .logo-light {
 .tour-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .tour-tile {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 18px;
-  min-height: 146px;
-  border-radius: 20px;
+  gap: 6px;
+  padding: 15px;
+  min-height: 112px;
+  border-radius: 18px;
   background: var(--bg);
   border: 1px solid var(--line);
 }
@@ -967,12 +973,26 @@ html.dark .brand-wordmark .logo-light {
 }
 
 @media (max-width: 480px) {
+  .tour-card {
+    padding: 18px;
+    gap: 13px;
+  }
   .tour-grid {
     grid-template-columns: 1fr;
+    gap: 8px;
   }
   .tour-tile {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
     min-height: auto;
-    padding: 14px;
+    padding: 11px 13px;
+    border-radius: 15px;
+  }
+  .tour-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
   }
 }
 
@@ -1051,6 +1071,74 @@ html.dark .brand-wordmark .logo-light {
 
 .pin-shake {
   animation: pinShake 0.4s ease;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--bg);
+  text-align: left;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s var(--spring),
+    transform 0.16s var(--spring);
+}
+
+.plan-card:hover {
+  border-color: var(--accent);
+}
+
+.plan-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.saas-benefits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+}
+
+.saas-benefit-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.8px;
+  color: var(--ink-2);
+}
+
+.saas-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--green-soft);
+  color: var(--green);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .plan-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @keyframes pinShake {
@@ -1236,16 +1324,74 @@ html.dark .brand-wordmark .logo-light {
   font-size: 14px;
 }
 
+.trial-strip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-start;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.trial-strip:hover {
+  border-color: var(--line-strong);
+  background: var(--subtle);
+}
+
+.trial-strip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trial-strip strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.trial-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  flex-shrink: 0;
+}
+
+.trial-strip.is-soon .trial-dot {
+  background: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+.trial-strip-cta {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
 .info-banner {
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-radius: 14px;
-  font-size: 13px;
+  font-size: 12.5px;
   background: var(--accent-soft);
   color: var(--accent);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -1262,7 +1408,7 @@ html.dark .brand-wordmark .logo-light {
 .nav-dot.mobile {
   position: absolute;
   top: 6px;
-  right: 12px;
+  right: 18%;
   margin-left: 0;
 }
 
@@ -1687,12 +1833,17 @@ html.dark .brand-wordmark .logo-light {
 }
 
 @media (max-width: 780px) {
+  .trial-strip {
+    width: 100%;
+    padding: 8px 14px;
+  }
   .sidebar {
     display: none;
   }
   .topbar {
     padding: 10px 14px;
-    gap: 8px;
+    row-gap: 9px;
+    column-gap: 8px;
     flex-wrap: wrap;
   }
   .topbar-logo {
@@ -1701,9 +1852,9 @@ html.dark .brand-wordmark .logo-light {
     flex-shrink: 0;
   }
   .topbar-logo-compact {
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
     object-fit: contain;
     display: block;
   }
@@ -1712,9 +1863,17 @@ html.dark .brand-wordmark .logo-light {
   }
   .book-select {
     min-width: 0;
-    max-width: 160px;
-    flex: 1 1 88px;
+    max-width: none;
+    flex: 1 1 0;
     padding: 5px 10px !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar-actions {
+    margin-left: 0;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 6px;
   }
   .search-pill {
     order: 10;
@@ -1725,10 +1884,10 @@ html.dark .brand-wordmark .logo-light {
     display: none !important;
   }
   .page-wrap {
-    padding: 18px 14px 108px;
+    padding: 16px 14px calc(98px + env(safe-area-inset-bottom));
   }
   .hero-figure {
-    font-size: 32px;
+    font-size: 30px;
   }
   .form-grid {
     grid-template-columns: 1fr;
@@ -1744,19 +1903,25 @@ html.dark .brand-wordmark .logo-light {
     border-left: 0;
     border-top: 1px solid var(--line);
     border-radius: 26px 26px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
     animation: sheetUp 0.35s var(--spring) backwards;
+  }
+  .sheet-head {
+    padding: 16px 18px;
+  }
+  .sheet-body {
+    padding: 16px 18px 24px;
   }
   .mobile-dock {
     position: fixed;
-    left: 12px;
-    right: 12px;
+    left: 10px;
+    right: 10px;
     bottom: max(10px, env(safe-area-inset-bottom));
     z-index: 40;
-    display: flex;
-    align-items: center;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: stretch;
     gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
     padding: 5px;
     border-radius: 28px;
     background: var(--glass-strong);
@@ -1767,9 +1932,6 @@ html.dark .brand-wordmark .logo-light {
       inset 0 1px 0 rgba(255, 255, 255, 0.45),
       0 12px 36px rgba(0, 0, 0, 0.16);
   }
-  .mobile-dock::-webkit-scrollbar {
-    display: none;
-  }
   .dark .mobile-dock {
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.14),
@@ -1778,27 +1940,34 @@ html.dark .brand-wordmark .logo-light {
   .mobile-dock button {
     position: relative;
     z-index: 1;
-    flex: 0 0 auto;
-    min-width: 58px;
+    width: 100%;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
-    min-height: 48px;
-    padding: 5px 8px;
+    gap: 3px;
+    min-height: 50px;
+    padding: 5px 4px;
     border: 0;
     border-radius: 22px;
     background: transparent;
     color: var(--ink-2);
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 600;
     letter-spacing: -0.01em;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition:
       color 0.2s ease,
       background-color 0.25s ease,
       transform 0.2s var(--spring);
+  }
+  .mobile-dock button span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .mobile-dock button svg {
     transition: transform 0.28s var(--spring);
@@ -1828,6 +1997,53 @@ html.dark .brand-wordmark .logo-light {
   }
 }
 
+@media (max-width: 640px) {
+  .topbar-logout {
+    display: none;
+  }
+  .topbar-new-btn {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 50%;
+  }
+}
+
+@media (max-width: 540px) {
+  .sync-label-desktop {
+    display: none;
+  }
+  .sync-label-mobile {
+    display: inline;
+  }
+  .surface {
+    padding: 16px;
+    border-radius: 20px;
+  }
+  .page-head h1 {
+    font-size: 25px;
+  }
+  .page-head .field {
+    width: 100% !important;
+    max-width: 165px;
+  }
+  .chart-card .between {
+    flex-wrap: wrap;
+  }
+  .chart-card .segmented {
+    width: 100%;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  .segmented button {
+    padding: 4px 6px;
+    font-size: 11px;
+    letter-spacing: -0.015em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 @media (max-width: 480px) {
   .welcome-stage {
     padding: 18px 14px;
@@ -1838,28 +2054,50 @@ html.dark .brand-wordmark .logo-light {
   }
   .topbar {
     padding: 9px 12px;
-    gap: 6px;
+    row-gap: 8px;
+    column-gap: 6px;
   }
   .topbar-logo-compact {
     width: 32px;
     height: 32px;
   }
+  .book-select {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    min-height: 32px !important;
+    font-size: 12.5px;
+  }
   .topbar-actions {
     gap: 5px;
   }
-  .topbar-actions .btn-icon {
+  .topbar-actions .btn-icon,
+  .topbar-new-btn {
     width: 32px;
     height: 32px;
-  }
-  .topbar-actions .btn-sm {
     min-height: 32px;
-    padding: 0 10px;
   }
   .sync-badge {
     min-height: 32px;
-    padding: 0 9px;
+    max-width: none;
+    padding: 0 10px;
     font-size: 11.5px;
     gap: 5px;
+  }
+  .kpi-tile {
+    padding: 14px;
+    border-radius: 18px;
+  }
+  .kpi-tile strong {
+    font-size: 18.5px;
+    word-break: break-word;
+  }
+  .pin-pad {
+    max-width: 256px;
+    gap: 8px;
+  }
+  .pin-key {
+    height: 50px;
   }
 }
 
@@ -1867,16 +2105,14 @@ html.dark .brand-wordmark .logo-light {
   .topbar {
     padding: 8px 10px;
   }
-  .book-select {
-    max-width: 118px;
-  }
   .mobile-dock {
     left: 8px;
     right: 8px;
+    padding: 4px;
   }
   .mobile-dock button {
-    min-width: 54px;
-    font-size: 9px;
+    font-size: 9.5px;
+    min-height: 48px;
   }
 }
 

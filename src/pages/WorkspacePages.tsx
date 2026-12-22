@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Cloud,
   Copy,
+  CreditCard,
   Download,
   Globe,
   Lock,
@@ -14,10 +15,18 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Shield,
   ShoppingBag,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
+import { isAdminEmail } from "../core/appMeta.ts";
+import {
+  SUBSCRIPTION_PLANS,
+  evaluateSubscription,
+  type SubscriptionRecord,
+} from "../core/subscription.ts";
 import { LANGUAGE_OPTIONS, useI18n, type LangCode } from "../core/i18n.ts";
 import {
   buildRecoveryEmailUrls,
@@ -327,7 +336,7 @@ export const SalesPage = memo(function SalesPage({
           )}
         </div>
 
-        <div style={{ overflowX: "auto" }}>
+        <div style={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
           <SegmentedControl
             label="Filter channel"
             options={[
@@ -480,7 +489,7 @@ export const StockPage = memo(function StockPage({
             <span className="badge">{book.products.length}</span>
           </div>
           {book.products.length > 0 && (
-            <label className="search-pill" style={{ maxWidth: 260 }}>
+            <label className="search-pill" style={{ width: "100%", maxWidth: 260, flex: "1 1 180px" }}>
               <Search size={14} style={{ color: "var(--ink-3)" }} />
               <input
                 type="search"
@@ -865,6 +874,7 @@ export const SettingsPage = memo(function SettingsPage({
   session,
   trashCount,
   pinRecord,
+  subRecord,
   syncState,
   syncLabel,
   lastSyncedAt,
@@ -876,12 +886,15 @@ export const SettingsPage = memo(function SettingsPage({
   onOpenTrash,
   onPinUpdated,
   onLockNow,
+  onOpenPlans,
+  onOpenAdmin,
 }: {
   book: LedgerBook;
   books: LedgerBook[];
   session?: DriveSession;
   trashCount: number;
   pinRecord: PinRecord | null;
+  subRecord: SubscriptionRecord;
   syncState: "synced" | "saving" | "warn" | "error" | "offline";
   syncLabel: string;
   lastSyncedAt?: string;
@@ -893,11 +906,15 @@ export const SettingsPage = memo(function SettingsPage({
   onOpenTrash: () => void;
   onPinUpdated: (next: PinRecord | null) => void;
   onLockNow: () => void;
+  onOpenPlans: () => void;
+  onOpenAdmin?: () => void;
 }) {
   const { lang, setLang, t } = useI18n();
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const subStatus = useMemo(() => evaluateSubscription(subRecord), [subRecord]);
 
   // App Lock PIN settings state
   const [pinMode, setPinMode] = useState<"idle" | "set" | "update" | "remove">("idle");
@@ -935,7 +952,9 @@ export const SettingsPage = memo(function SettingsPage({
     const a = document.createElement("a");
     a.href = url;
     a.download =
-      (allBooks ? "Ledgerly-All-" : "Ledgerly-") +
+      (allBooks
+        ? "Folio Sales Manager Backup - All - "
+        : "Folio Sales Manager Backup - ") +
       todayISO() +
       (pass ? ".ledgerly" : ".lgz");
     a.click();
@@ -1016,7 +1035,7 @@ export const SettingsPage = memo(function SettingsPage({
               <small className="muted">
                 {session
                   ? `${session.user.email} · ${syncLabel}${lastSyncedAt ? ` (${lastSyncedAt})` : ""}`
-                  : "Sign in with the same Google email across devices for direct sync."}
+                  : 'Saves directly to "Folio Sales Manager Backup" in your Google Drive.'}
               </small>
             </div>
           </div>
@@ -1524,7 +1543,7 @@ export const SettingsPage = memo(function SettingsPage({
           aria-label="Language"
           value={lang}
           onChange={(e) => setLang(e.target.value as LangCode)}
-          style={{ width: "auto", minWidth: 210 }}
+          style={{ width: "auto", minWidth: 160, maxWidth: "100%" }}
         >
           {LANGUAGE_OPTIONS.map((opt) => (
             <option key={opt.code} value={opt.code}>
@@ -1532,6 +1551,111 @@ export const SettingsPage = memo(function SettingsPage({
             </option>
           ))}
         </select>
+      </section>
+
+      {/* Subscription & Cashfree Plan */}
+      <section className="surface stack">
+        <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span
+              className="row-icon"
+                style={{
+                  background:
+                    subStatus.state === "active-paid" ||
+                    subStatus.state === "active-lifetime"
+                      ? "var(--green-soft)"
+                      : "var(--accent-soft)",
+                  color:
+                    subStatus.state === "active-paid" ||
+                    subStatus.state === "active-lifetime"
+                      ? "var(--green)"
+                      : "var(--accent)",
+                }}
+            >
+              <CreditCard size={18} />
+            </span>
+            <div>
+              <h3 style={{ margin: 0 }}>Subscription &amp; Plan</h3>
+              <small className="muted">
+                {subStatus.state === "active-lifetime"
+                  ? "Lifetime Free Pro access · never expires"
+                  : subStatus.state === "active-paid"
+                    ? `Valid until ${new Date(subStatus.expiresAt).toLocaleDateString()} (${subStatus.daysLeft} days left)`
+                    : subStatus.state === "active-trial"
+                      ? `7-day free trial active · ends ${new Date(subStatus.expiresAt).toLocaleDateString()} (${subStatus.daysLeft}d left)`
+                      : `Expired on ${new Date(subStatus.expiresAt).toLocaleDateString()}`}
+              </small>
+            </div>
+          </div>
+          <span
+            className={`badge ${
+              subStatus.state === "active-paid" ||
+              subStatus.state === "active-lifetime"
+                ? "good"
+                : subStatus.state === "active-trial"
+                  ? "accent"
+                  : "bad"
+            }`}
+          >
+            {subStatus.label}
+          </span>
+        </div>
+
+        {subStatus.state !== "active-lifetime" && (
+          <div className="plan-grid">
+            {(["1m", "1y"] as const).map((planId) => {
+              const p = SUBSCRIPTION_PLANS[planId];
+              return (
+                <div
+                  key={planId}
+                  className={`plan-card ${subStatus.plan === planId ? "selected" : ""}`}
+                  style={{ cursor: "default" }}
+                >
+                  <div className="between" style={{ width: "100%", gap: 6 }}>
+                    <strong style={{ fontSize: 14 }}>{p.label}</strong>
+                    {p.savingsBadge && (
+                      <span className="badge good" style={{ fontSize: 10.5 }}>
+                        <Sparkles size={10} />
+                        {p.savingsBadge}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em" }}>
+                    ₹{p.priceInr.toLocaleString("en-IN")}
+                  </div>
+                  <small className="muted" style={{ fontSize: 11.5 }}>
+                    {p.subtitle}
+                  </small>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="strip">
+          {subStatus.state !== "active-lifetime" && (
+            <button
+              type="button"
+              className="btn btn-sm btn-accent"
+              onClick={onOpenPlans}
+            >
+              <CreditCard size={14} />
+              {subStatus.state === "active-paid"
+                ? "Extend / Manage Plan"
+                : "Upgrade via Cashfree"}
+            </button>
+          )}
+          {onOpenAdmin && isAdminEmail(session?.user.email) && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onOpenAdmin}
+            >
+              <Shield size={14} />
+              Owner Admin Portal
+            </button>
+          )}
+        </div>
       </section>
     </div>
   );

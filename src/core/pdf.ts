@@ -14,51 +14,30 @@ function detectImageFormat(dataUrl: string): "PNG" | "JPEG" {
     : "PNG";
 }
 
-async function fetchPublicImageDataUrl(path: string): Promise<string | null> {
-  if (typeof fetch === "undefined" || typeof FileReader === "undefined") {
-    return null;
-  }
+function fitImageBox(
+  doc: jsPDF,
+  dataUrl: string,
+  maxW: number,
+  maxH: number,
+): { w: number; h: number } {
   try {
-    const res = await fetch(path);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => resolve("");
-      reader.readAsDataURL(blob);
-    });
+    const props = doc.getImageProperties(dataUrl);
+    if (props.width > 0 && props.height > 0) {
+      const scale = Math.min(maxW / props.width, maxH / props.height);
+      return { w: props.width * scale, h: props.height * scale };
+    }
   } catch {
-    return null;
+    // Fall back to default box when image properties are unavailable
   }
-}
-
-async function loadLogoDataUrl(
-  profile: BusinessProfile,
-  isOdour: boolean,
-): Promise<string | null> {
-  if (profile.logoDataUrl) return profile.logoDataUrl;
-  if (isOdour) return fetchPublicImageDataUrl("/brand-logo.png");
-  return null;
-}
-
-async function loadSignatureDataUrl(
-  profile: BusinessProfile,
-): Promise<string | null> {
-  if (profile.signatureDataUrl) return profile.signatureDataUrl;
-  return fetchPublicImageDataUrl("/owner-signature.png");
+  return { w: maxW, h: maxH };
 }
 
 function resolveBrandMeta(profile: BusinessProfile) {
-  const isOdour = /odour|\boe\b/i.test(profile.name);
   return {
-    isOdour,
-    address:
-      profile.address?.trim() ||
-      (isOdour ? "Odour Elixirs, Dhoraji - 360410" : ""),
-    phone: profile.phone?.trim() || (isOdour ? "+91 9427868790" : ""),
-    instagram: profile.instagram?.trim() || (isOdour ? "@odourelixirs" : ""),
-    ownerName: profile.ownerName?.trim() || (isOdour ? "Kashif Khatri" : ""),
+    address: profile.address?.trim() || "",
+    phone: profile.phone?.trim() || "",
+    instagram: profile.instagram?.trim() || "",
+    ownerName: profile.ownerName?.trim() || "",
   };
 }
 
@@ -74,31 +53,28 @@ export async function buildInvoicePDF(
   const right = 551;
   const contentW = right - left;
 
-  // Top Header: Brand Logo (left) + INVOICE & Status Pill (right)
-  const logoData = await loadLogoDataUrl(profile, brand.isOdour);
+  // Top Header: Custom Business Logo (left) or clean Business Name typography fallback
+  const logoData = profile.logoDataUrl?.trim() || null;
   let logoPlaced = false;
   if (logoData) {
     try {
-      // 1024x431 natural aspect ratio -> 132 x 55.5 pt
-      doc.addImage(logoData, detectImageFormat(logoData), left, 42, 132, 55.5);
+      const { w, h } = fitImageBox(doc, logoData, 136, 56);
+      const yOffset = 42 + Math.max(0, (56 - h) / 2);
+      doc.addImage(logoData, detectImageFormat(logoData), left, yOffset, w, h);
       logoPlaced = true;
     } catch {
       logoPlaced = false;
     }
   }
   if (!logoPlaced) {
-    const words = profile.name.trim().split(/\s+/).filter(Boolean);
-    doc.setTextColor(34, 34, 34);
+    doc.setTextColor(29, 29, 31);
     doc.setFont("helvetica", "bold");
-    if (words.length === 2) {
-      doc.setFontSize(26);
-      doc.text(words[0].toUpperCase(), left, 64);
-      doc.setFontSize(12);
-      doc.text(words[1].toUpperCase().split("").join(" "), left, 81);
-    } else {
-      doc.setFontSize(22);
-      doc.text(profile.name.toUpperCase(), left, 70);
-    }
+    doc.setFontSize(20);
+    const nameLines = doc.splitTextToSize(
+      profile.name.trim().toUpperCase(),
+      280,
+    ) as string[];
+    doc.text(nameLines.slice(0, 2), left, nameLines.length > 1 ? 62 : 72);
   }
 
   doc.setTextColor(29, 29, 31);
@@ -429,18 +405,14 @@ export async function buildInvoicePDF(
     doc.text(footerMeta, left, footerTop + 88);
   }
 
-  // Owner signature on bottom right (1024x438 aspect ratio -> 110 x 47 pt)
-  const sigData = await loadSignatureDataUrl(profile);
+  // Authority signature on bottom right (only drawn when uploaded; otherwise kept blank)
+  const sigData = profile.signatureDataUrl?.trim() || null;
   if (sigData) {
     try {
-      doc.addImage(
-        sigData,
-        detectImageFormat(sigData),
-        436,
-        footerTop + 10,
-        110,
-        47,
-      );
+      const { w, h } = fitImageBox(doc, sigData, 114, 46);
+      const sigX = right - w;
+      const sigY = footerTop + Math.max(8, 56 - h);
+      doc.addImage(sigData, detectImageFormat(sigData), sigX, sigY, w, h);
     } catch {
       // Ignore invalid custom signature image
     }

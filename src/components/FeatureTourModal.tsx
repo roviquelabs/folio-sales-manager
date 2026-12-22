@@ -13,34 +13,42 @@ const HIGHLIGHTS = [
   {
     icon: TrendingUp,
     tone: "#0a84ff",
-    bg: "rgba(10, 132, 255, 0.15)",
-    title: "True Profit, Instantly",
-    desc: "Track store, Instagram, WhatsApp & marketplace orders in one live graph.",
+    bg: "rgba(10, 132, 255, 0.14)",
+    title: "Live Profit Graph",
+    desc: "Store, Instagram, WhatsApp & marketplaces in one view.",
   },
   {
     icon: Building2,
     tone: "#30d158",
-    bg: "rgba(48, 209, 88, 0.15)",
-    title: "Clean Supplier Accounts",
-    desc: "Keep wholesalers & manufacturers separate, paid vs. due, linked to stock.",
+    bg: "rgba(48, 209, 88, 0.14)",
+    title: "Supplier Accounts",
+    desc: "Clean wholesaler balances linked straight to stock.",
   },
   {
     icon: FileText,
     tone: "#7d7aff",
-    bg: "rgba(125, 122, 255, 0.16)",
-    title: "Branded PDF & WhatsApp",
-    desc: "Generate signed PDF invoices and share straight to customer WhatsApp.",
+    bg: "rgba(125, 122, 255, 0.15)",
+    title: "Universal Invoices",
+    desc: "Branded PDFs shared to WhatsApp in one tap.",
   },
   {
     icon: Cloud,
     tone: "#ff9f0a",
-    bg: "rgba(255, 159, 10, 0.16)",
-    title: "Synced & Protected",
-    desc: "Direct Google Drive sync across devices with optional 4/6-digit PIN lock.",
+    bg: "rgba(255, 159, 10, 0.15)",
+    title: "Direct Drive Sync",
+    desc: "Automatic cloud backup with optional PIN lock.",
   },
 ];
 
-export function FeatureTourModal({ onClose }: { onClose: () => void }) {
+export function FeatureTourModal({
+  trialDaysLeft,
+  onOpenPlans,
+  onClose,
+}: {
+  trialDaysLeft?: number;
+  onOpenPlans?: () => void;
+  onClose: () => void;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -70,7 +78,9 @@ export function FeatureTourModal({ onClose }: { onClose: () => void }) {
             <div>
               <span className="badge accent">
                 <Sparkles size={11} />
-                Built for your business
+                {trialDaysLeft !== undefined
+                  ? `7-Day Free Trial · ${trialDaysLeft}d left`
+                  : "7-Day Free Trial"}
               </span>
               <h2
                 style={{
@@ -106,17 +116,19 @@ export function FeatureTourModal({ onClose }: { onClose: () => void }) {
                   className="tour-icon"
                   style={{ background: item.bg, color: item.tone }}
                 >
-                  <Icon size={21} />
+                  <Icon size={20} />
                 </span>
-                <strong style={{ fontSize: 14.5, letterSpacing: "-0.015em" }}>
-                  {item.title}
-                </strong>
-                <span
-                  className="muted"
-                  style={{ fontSize: 12.5, lineHeight: 1.42 }}
-                >
-                  {item.desc}
-                </span>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                  <strong style={{ fontSize: 14, letterSpacing: "-0.015em" }}>
+                    {item.title}
+                  </strong>
+                  <span
+                    className="muted"
+                    style={{ fontSize: 12.2, lineHeight: 1.38 }}
+                  >
+                    {item.desc}
+                  </span>
+                </div>
               </div>
             );
           })}
@@ -124,11 +136,22 @@ export function FeatureTourModal({ onClose }: { onClose: () => void }) {
 
         <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
           <small className="muted">
-            Reopen anytime from the About tab.
+            Full access free for 7 days · Then ₹199/mo or ₹1,499/yr
           </small>
-          <button type="button" className="btn btn-primary" onClick={onClose}>
-            Get started
-          </button>
+          <div className="strip">
+            {onOpenPlans && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={onOpenPlans}
+              >
+                View plans
+              </button>
+            )}
+            <button type="button" className="btn btn-primary" onClick={onClose}>
+              Get started
+            </button>
+          </div>
         </div>
       </section>
     </div>

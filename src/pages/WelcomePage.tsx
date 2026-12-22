@@ -267,6 +267,13 @@ export function WelcomePage({
                 : t("welcome.google")}
             </button>
 
+            <small
+              className="muted"
+              style={{ textAlign: "center", fontSize: 12, marginTop: -4 }}
+            >
+              Includes a 7-day free trial · No card needed
+            </small>
+
             {!googleConfigured && (
               <p className="info-banner" style={{ margin: 0 }}>
                 <span>

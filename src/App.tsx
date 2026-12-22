@@ -11,8 +11,11 @@ import {
 } from "react";
 import {
   Building2,
+  ChevronRight,
+  CreditCard,
   Home,
   Info,
+  LayoutGrid,
   LifeBuoy,
   LogOut,
   Moon,
@@ -20,9 +23,11 @@ import {
   Plus,
   Search,
   Settings,
+  Shield,
   ShoppingBag,
   Sparkles,
   Sun,
+  Trash2,
   Wallet as WalletIcon,
 } from "lucide-react";
 import {
@@ -61,6 +66,16 @@ import {
 } from "./core/i18n.ts";
 import { loadPinRecord, type PinRecord } from "./core/pin.ts";
 import {
+  evaluateSubscription,
+  loadOrStartSubscription,
+  loadPendingCashfreeOrder,
+  syncAccountEntitlement,
+  verifyCashfreeOrderReturn,
+  type PaidPlanId,
+  type SubscriptionRecord,
+} from "./core/subscription.ts";
+import { encodeCompact } from "./storage/compact.ts";
+import {
   listLocalBooks,
   saveAllLocalBooks,
   saveLocalBook,
@@ -72,7 +87,7 @@ import {
   syncBookNow,
   type DriveSession,
 } from "./storage/drive.ts";
-import { APP_NAME, DEFAULT_STORES } from "./core/appMeta.ts";
+import { APP_NAME, DEFAULT_STORES, isAdminEmail } from "./core/appMeta.ts";
 import { AppLoader, BrandWordmark, Sheet, SyncBadge } from "./components/UI.tsx";
 import type { ComposerMode } from "./components/Composer.tsx";
 import {
@@ -113,6 +128,21 @@ const AboutPage = lazy(() =>
 const PinLockScreen = lazy(() =>
   import("./components/PinLockScreen.tsx").then((m) => ({
     default: m.PinLockScreen,
+  })),
+);
+const PaywallLockScreen = lazy(() =>
+  import("./components/PaywallLockScreen.tsx").then((m) => ({
+    default: m.PaywallLockScreen,
+  })),
+);
+const SubscriptionModal = lazy(() =>
+  import("./components/SubscriptionModal.tsx").then((m) => ({
+    default: m.SubscriptionModal,
+  })),
+);
+const AdminPortalPage = lazy(() =>
+  import("./pages/AdminPortalPage.tsx").then((m) => ({
+    default: m.AdminPortalPage,
   })),
 );
 const PurchasesPage = lazy(() =>
@@ -163,6 +193,14 @@ const TABS = [
   "About",
 ] as const;
 type Tab = (typeof TABS)[number];
+
+const MOBILE_PRIMARY_TABS: readonly Tab[] = [
+  "Home",
+  "Sales",
+  "Purchases",
+  "Stock",
+];
+const MORE_TABS: readonly Tab[] = ["Money", "Settings", "Support", "About"];
 
 const PERIODS = ["All time", "Today", "This week", "This month"] as const;
 type Period = (typeof PERIODS)[number];
@@ -228,6 +266,15 @@ export function App() {
   const [supplierPartyId, setSupplierPartyId] = useState<string | undefined>();
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [showTrash, setShowTrash] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const [showPlans, setShowPlans] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return (
+      window.location.pathname === "/admin" ||
+      new URLSearchParams(window.location.search).get("admin") === "1"
+    );
+  });
   const [showTour, setShowTour] = useState(
     () => !localStorage.getItem("folioTourSeen"),
   );
@@ -241,6 +288,9 @@ export function App() {
     loadPinRecord(localStorage.getItem("ledgerlyEmail") || undefined),
   );
   const [pinUnlocked, setPinUnlocked] = useState(false);
+  const [subRecord, setSubRecord] = useState<SubscriptionRecord>(() =>
+    loadOrStartSubscription(localStorage.getItem("ledgerlyEmail") || undefined),
+  );
   const [lang, setLangState] = useState<LangCode>(() => getSavedLang());
   const [toast, setToast] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -295,6 +345,53 @@ export function App() {
 
   useEffect(() => {
     setPinRecord(loadPinRecord(activeEmail));
+    const currentSub = loadOrStartSubscription(activeEmail);
+    setSubRecord(currentSub);
+
+    if (activeEmail) {
+      void syncAccountEntitlement({
+        email: activeEmail,
+        name: session?.user.name,
+        record: currentSub,
+      }).then((synced) => {
+        if (synced) setSubRecord(synced);
+      });
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const cfOrderId = params.get("cf_order_id");
+    const planParam = params.get("plan");
+    const cfEmail = params.get("cf_email") || undefined;
+    const pending = loadPendingCashfreeOrder();
+    const orderToCheck = cfOrderId || pending?.orderId;
+    const planToCheck =
+      planParam === "1m" || planParam === "1y"
+        ? (planParam as PaidPlanId)
+        : pending?.plan;
+
+    if (orderToCheck && planToCheck) {
+      void verifyCashfreeOrderReturn({
+        orderId: orderToCheck,
+        plan: planToCheck,
+        record: currentSub,
+        email: activeEmail || cfEmail || pending?.email,
+      })
+        .then((activated) => {
+          if (activated) {
+            setSubRecord(activated);
+            setShowPlans(false);
+            setToast("Subscription activated via Cashfree");
+            if (cfOrderId) {
+              const clean = new URL(window.location.href);
+              clean.searchParams.delete("cf_order_id");
+              clean.searchParams.delete("plan");
+              clean.searchParams.delete("cf_email");
+              window.history.replaceState({}, "", clean.toString());
+            }
+          }
+        })
+        .catch(() => {});
+    }
   }, [activeEmail]);
 
   useEffect(() => {
@@ -418,6 +515,21 @@ export function App() {
     () => (book ? activeTrashItems(book).length : 0),
     [book],
   );
+  const subStatus = useMemo(() => evaluateSubscription(subRecord), [subRecord]);
+
+  const exportAllEmergencyBackup = useCallback(async () => {
+    if (!books?.length) return;
+    const bytes = await encodeCompact(books, "");
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const blob = new Blob([copy], { type: "application/gzip" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Folio-Backup-${todayISO()}.lgz`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }, [books]);
 
   const searching = !!deferredQuery.trim();
   const filteredSearch = useMemo(() => {
@@ -433,6 +545,7 @@ export function App() {
   const switchTab = useCallback((nextTab: Tab) => {
     setQuery("");
     setSearchLimit(40);
+    setShowMore(false);
     startTransition(() => setTab(nextTab));
   }, []);
 
@@ -616,6 +729,34 @@ export function App() {
     setTab("Home");
   }
 
+  if (showAdmin) {
+    return (
+      <I18nContext.Provider value={i18nValue}>
+        <Suspense fallback={<AppLoader label="Opening Admin Portal…" />}>
+          <AdminPortalPage
+            signedInEmail={activeEmail}
+            onBack={() => {
+              setShowAdmin(false);
+              if (
+                typeof window !== "undefined" &&
+                (window.location.pathname === "/admin" ||
+                  new URLSearchParams(window.location.search).has("admin"))
+              ) {
+                window.history.replaceState({}, "", "/");
+              }
+            }}
+            onToast={setToast}
+          />
+        </Suspense>
+        {toast && (
+          <output className="toast" role="status">
+            {toast}
+          </output>
+        )}
+      </I18nContext.Provider>
+    );
+  }
+
   if (loadErr) {
     return (
       <main className="welcome-stage">
@@ -684,6 +825,28 @@ export function App() {
     );
   }
 
+  if (subStatus.state === "expired" || subStatus.state === "revoked") {
+    return (
+      <I18nContext.Provider value={i18nValue}>
+        <Suspense fallback={<AppLoader label="Checking subscription…" />}>
+          <PaywallLockScreen
+            record={subRecord}
+            status={subStatus}
+            accountEmail={activeEmail}
+            defaultPhone={book.profile.phone}
+            businessName={book.profile.name}
+            onActivated={(next) => {
+              setSubRecord(next);
+              setToast("Subscription activated");
+            }}
+            onExportBackup={exportAllEmergencyBackup}
+            onSignOut={signOut}
+          />
+        </Suspense>
+      </I18nContext.Provider>
+    );
+  }
+
   const displaySyncState = !isOnline
     ? "offline"
     : session
@@ -698,6 +861,19 @@ export function App() {
       : lastEmail
         ? "Reconnect Google"
         : "On device";
+  const displaySyncMobileLabel = !isOnline
+    ? "Offline"
+    : session
+      ? syncState === "saving"
+        ? "Saving…"
+        : syncState === "error"
+          ? "Paused"
+          : syncState === "warn"
+            ? "Pending"
+            : "Synced"
+      : lastEmail
+        ? "Reconnect"
+        : "Local";
 
   const swUpdateReady = !!swUpdateReg;
   const hasRemoteUpdate = updateResult?.status === "update-available";
@@ -743,6 +919,43 @@ export function App() {
         </nav>
 
         <div className="stack" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className={
+              subStatus.state === "active-lifetime"
+                ? "btn btn-sm"
+                : "btn btn-sm btn-accent"
+            }
+            style={{ justifyContent: "space-between" }}
+            onClick={() => setShowPlans(true)}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <CreditCard size={14} />
+              {subStatus.state === "active-lifetime"
+                ? "Lifetime Free"
+                : subStatus.state === "active-paid"
+                  ? "Folio Pro"
+                  : "Upgrade · Pro"}
+            </span>
+            <small style={{ opacity: 0.9, fontSize: 11 }}>
+              {subStatus.state === "active-lifetime"
+                ? "VIP"
+                : subStatus.state === "active-paid"
+                  ? `${subStatus.daysLeft}d`
+                  : `${subStatus.daysLeft}d trial`}
+            </small>
+          </button>
+          {isAdminEmail(activeEmail) && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ justifyContent: "flex-start" }}
+              onClick={() => setShowAdmin(true)}
+            >
+              <Shield size={14} />
+              <span>Admin Portal</span>
+            </button>
+          )}
           <button
             type="button"
             className="account-chip"
@@ -834,7 +1047,7 @@ export function App() {
             <input
               ref={searchInputRef}
               type="search"
-              placeholder="Search sales, orders, refs… (Ctrl+K)"
+              placeholder="Search sales, orders, refs…"
               aria-label="Search records"
               value={query}
               onChange={(e) => {
@@ -848,6 +1061,7 @@ export function App() {
             <SyncBadge
               state={displaySyncState}
               label={displaySyncLabel}
+              mobileLabel={displaySyncMobileLabel}
               onClick={() => {
                 if (!session && googleConfigured) {
                   void connectGoogle(lastEmail).catch((e) =>
@@ -868,7 +1082,7 @@ export function App() {
             </button>
             <button
               type="button"
-              className="btn btn-icon btn-ghost"
+              className="btn btn-icon btn-ghost topbar-logout"
               aria-label="Log out"
               title="Log out"
               onClick={signOut}
@@ -877,7 +1091,7 @@ export function App() {
             </button>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-sm topbar-new-btn"
               aria-label="New"
               onClick={() => {
                 setEditingProduct(undefined);
@@ -939,11 +1153,28 @@ export function App() {
             </div>
           )}
 
+          {subStatus.state === "active-trial" && (
+            <button
+              type="button"
+              className={`trial-strip${subStatus.daysLeft <= 2 ? " is-soon" : ""}`}
+              onClick={() => setShowPlans(true)}
+            >
+              <span className="trial-strip-label">
+                <span className="trial-dot" aria-hidden="true" />
+                Free trial ·{" "}
+                <strong>
+                  {subStatus.daysLeft}{" "}
+                  {subStatus.daysLeft === 1 ? "day" : "days"} left
+                </strong>
+              </span>
+              <span className="trial-strip-cta">Plans →</span>
+            </button>
+          )}
+
           {!session && lastEmail && googleConfigured && (
             <div className="info-banner">
-              <span>
-                Signed out of <strong>{lastEmail}</strong>. Reconnect to resume
-                direct Drive sync.
+              <span style={{ fontSize: 12.5 }}>
+                Sync paused · <strong>{lastEmail}</strong>
               </span>
               <button
                 type="button"
@@ -954,7 +1185,7 @@ export function App() {
                   )
                 }
               >
-                Reconnect Google
+                Reconnect
               </button>
             </div>
           )}
@@ -1144,6 +1375,7 @@ export function App() {
                   session={session}
                   trashCount={trashCount}
                   pinRecord={pinRecord}
+                  subRecord={subRecord}
                   syncState={displaySyncState}
                   syncLabel={displaySyncLabel}
                   lastSyncedAt={lastSyncedAt}
@@ -1163,6 +1395,8 @@ export function App() {
                     setToast(next ? "App Lock PIN saved" : "App Lock PIN removed");
                   }}
                   onLockNow={() => setPinUnlocked(false)}
+                  onOpenPlans={() => setShowPlans(true)}
+                  onOpenAdmin={() => setShowAdmin(true)}
                 />
               ) : tab === "Support" ? (
                 <SupportPage
@@ -1188,21 +1422,170 @@ export function App() {
       </div>
 
       <nav className="mobile-dock" aria-label="Mobile navigation">
-        {TABS.map((t) => (
+        {MOBILE_PRIMARY_TABS.map((t) => (
           <button
             key={t}
             type="button"
-            aria-current={tab === t ? "page" : undefined}
+            aria-current={tab === t && !showMore ? "page" : undefined}
             onClick={() => switchTab(t)}
           >
             <TabIcon tab={t} />
             <span>{i18nValue.t(`tab.${t}` as TranslationKey)}</span>
-            {t === "Support" && hasUpdateAlert && (
-              <span className="nav-dot mobile" aria-label="Update available" />
-            )}
           </button>
         ))}
+        <button
+          type="button"
+          aria-current={showMore || MORE_TABS.includes(tab) ? "page" : undefined}
+          aria-expanded={showMore}
+          onClick={() => setShowMore((prev) => !prev)}
+        >
+          <LayoutGrid size={18} />
+          <span>More</span>
+          {hasUpdateAlert && (
+            <span className="nav-dot mobile" aria-label="Update available" />
+          )}
+        </button>
       </nav>
+
+      {showMore && (
+        <Sheet title="More" onClose={() => setShowMore(false)}>
+          <div className="stack" style={{ gap: 12 }}>
+            <div className="row-list">
+              {(
+                [
+                  {
+                    id: "Money" as const,
+                    title: i18nValue.t("tab.Money"),
+                    sub: "Accounts, balances, expenses & cash flow",
+                  },
+                  {
+                    id: "Settings" as const,
+                    title: i18nValue.t("tab.Settings"),
+                    sub: "Currency, PIN lock, Drive sync & backups",
+                  },
+                  {
+                    id: "Support" as const,
+                    title: i18nValue.t("tab.Support"),
+                    sub: "Bug reports, APK/EXE downloads & updates",
+                  },
+                  {
+                    id: "About" as const,
+                    title: i18nValue.t("tab.About"),
+                    sub: "Rovique Labs, Kashif Khatri & version info",
+                  },
+                ] as const
+              ).map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="row-item"
+                    style={{
+                      background: active ? "var(--accent-soft)" : undefined,
+                    }}
+                    onClick={() => switchTab(item.id)}
+                  >
+                    <span
+                      className="row-icon"
+                      style={{
+                        background: active ? "var(--accent)" : "var(--subtle)",
+                        color: active ? "#ffffff" : "var(--ink)",
+                      }}
+                    >
+                      <TabIcon tab={item.id} />
+                    </span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <strong style={{ fontSize: 14, display: "block" }}>
+                        {item.title}
+                      </strong>
+                      <small className="muted" style={{ fontSize: 12 }}>
+                        {item.sub}
+                      </small>
+                    </span>
+                    {item.id === "Support" && hasUpdateAlert && (
+                      <span className="badge warn">Update</span>
+                    )}
+                    <ChevronRight
+                      size={16}
+                      style={{ color: "var(--ink-3)", flexShrink: 0 }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className="strip"
+              style={{
+                borderTop: "1px solid var(--line)",
+                paddingTop: 12,
+              }}
+            >
+              {subStatus.state !== "active-lifetime" && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-accent"
+                  onClick={() => {
+                    setShowMore(false);
+                    setShowPlans(true);
+                  }}
+                >
+                  <CreditCard size={14} />
+                  {subStatus.state === "active-paid" ? "Folio Pro" : "Upgrade"}
+                </button>
+              )}
+              {isAdminEmail(activeEmail) && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setShowMore(false);
+                    setShowAdmin(true);
+                  }}
+                >
+                  <Shield size={14} />
+                  Admin Portal
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setShowMore(false);
+                  setShowTrash(true);
+                }}
+              >
+                <Trash2 size={14} />
+                Trash{trashCount > 0 ? ` (${trashCount})` : ""}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setShowMore(false);
+                  setShowTour(true);
+                }}
+              >
+                <Sparkles size={14} />
+                Feature guide
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ marginLeft: "auto" }}
+                onClick={() => {
+                  setShowMore(false);
+                  signOut();
+                }}
+              >
+                <LogOut size={14} />
+                Log out
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      )}
 
       {composer && (
         <Sheet
@@ -1409,6 +1792,18 @@ export function App() {
       {showTour && (
         <Suspense fallback={null}>
           <FeatureTourModal
+            trialDaysLeft={
+              subStatus.state === "active-trial" ? subStatus.daysLeft : undefined
+            }
+            onOpenPlans={
+              subStatus.state !== "active-lifetime"
+                ? () => {
+                    localStorage.setItem("folioTourSeen", "1");
+                    setShowTour(false);
+                    setShowPlans(true);
+                  }
+                : undefined
+            }
             onClose={() => {
               localStorage.setItem("folioTourSeen", "1");
               setShowTour(false);
@@ -1417,13 +1812,32 @@ export function App() {
         </Suspense>
       )}
 
+      {showPlans && (
+        <Suspense fallback={null}>
+          <SubscriptionModal
+            record={subRecord}
+            status={subStatus}
+            defaultEmail={activeEmail}
+            defaultPhone={book.profile.phone}
+            businessName={book.profile.name}
+            onActivated={(next) => {
+              setSubRecord(next);
+              setToast("Subscription activated via Cashfree");
+            }}
+            onClose={() => setShowPlans(false)}
+          />
+        </Suspense>
+      )}
+
       {!showTour &&
+        !showPlans &&
         (manualInstallTarget ||
           (!installDismissed &&
             autoInstallTarget !== null &&
             !composer &&
             !selectedTx &&
-            !showTrash)) && (
+            !showTrash &&
+            !showMore)) && (
           <Suspense fallback={null}>
             <InstallPromptModal
               target={manualInstallTarget || autoInstallTarget!}

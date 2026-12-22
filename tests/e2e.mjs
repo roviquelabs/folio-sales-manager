@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import fs from "node:fs";
 import { preview } from "vite";
 import { chromium } from "playwright-core";
@@ -29,16 +30,19 @@ try {
   assert.equal(await page.title(), "Folio - Sales Manager");
   assert.equal(await page.getByLabel("Language").inputValue(), "en");
   await page.getByRole("button", { name: "Continue with Google" }).waitFor();
+  await page.getByText(/7-day free trial/).waitFor();
   await btn("Use offline");
   await page.getByLabel("Business name").fill("Odour Elixirs");
   await btn("Create business");
 
-  // First-time Feature Tour pop-up appears once for new users
+  // First-time 7-Day Free Trial + Feature Guide pop-up appears once right at start
   await page.getByText(/Welcome to Folio - Sales Manager/).waitFor();
+  await page.getByText(/7-Day Free Trial/).waitFor();
   await btn("Get started");
   await page.getByText(/Welcome to Folio - Sales Manager/).waitFor({ state: "detached" });
 
   await page.getByRole("heading", { name: "Home" }).waitFor();
+  await page.locator(".trial-strip").getByText(/days left/).waitFor();
 
   // Add tracked product and Mareva variants (8ml, 6ml, 30ml) without mandatory stock
   await btn("Stock");
@@ -211,8 +215,15 @@ try {
   await btn("Close");
   await page.getByText(/INV-0001 · Aarav Sharma/).first().waitFor();
 
-  // Settings: Language, App Lock PIN (4 & 6 digits + reload lock + email reset), & Compact .lgz backup
+  // Settings: Subscription & Plan (7-day trial, 1 Month ₹199, 1 Year ₹1,499) + SaaS Upgrade Modal + Language + PIN + Backup
   await btn("Settings");
+  await page.getByText(/7-day Free Trial/).first().waitFor();
+  await page.getByText("₹199").first().waitFor();
+  await page.getByText("₹1,499").first().waitFor();
+  await btn("Upgrade via Cashfree");
+  await page.getByRole("heading", { name: "Upgrade your workspace" }).waitFor();
+  await page.getByRole("button", { name: /Continue to Cashfree/ }).waitFor();
+  await page.getByRole("button", { name: "Close plans" }).click();
   assert.equal(await page.getByLabel("Language").inputValue(), "en");
   await btn("Set PIN");
   await page.getByLabel("Recovery email (for reset)").fill("khatrimkashif@gmail.com");
@@ -248,6 +259,35 @@ try {
   await btn("Confirm remove PIN");
   await page.getByRole("button", { name: "Set PIN" }).waitFor();
 
+  // Business logo auto-shrinks large uploaded images to save storage
+  await btn("Edit business");
+  const bigPngUrl = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 1600;
+    c.height = 800;
+    const ctx = c.getContext("2d");
+    const grad = ctx.createLinearGradient(0, 0, 1600, 800);
+    grad.addColorStop(0, "#0a84ff");
+    grad.addColorStop(1, "#30d158");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1600, 800);
+    return c.toDataURL("image/png");
+  });
+  const bigPngBuf = Buffer.from(bigPngUrl.split(",")[1], "base64");
+  const profileSheet = page.locator('[role="dialog"]');
+  await profileSheet.locator('input[type="file"]').first().setInputFiles({
+    name: "big-logo.png",
+    mimeType: "image/png",
+    buffer: bigPngBuf,
+  });
+  await profileSheet.getByAltText("Business logo preview").waitFor();
+  const shrunkSrc = await profileSheet
+    .getByAltText("Business logo preview")
+    .getAttribute("src");
+  assert.ok(shrunkSrc && shrunkSrc.length < bigPngUrl.length);
+  await profileSheet.getByRole("button", { name: "Remove" }).click();
+  await profileSheet.getByRole("button", { name: "Close" }).click();
+
   const bakDl = page.waitForEvent("download");
   await btn("Save backup");
   const bakPath = await (await bakDl).path();
@@ -281,6 +321,44 @@ try {
   await page.getByRole("button", { name: "Continue with Google" }).waitFor();
   await btn("Open offline books");
   await page.getByRole("heading", { name: "Home" }).waitFor();
+
+  // Mobile responsive check (360x780): top trial pill + 5-tab dock + More sheet + zero horizontal overflow
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.locator(".trial-strip").getByText(/days left/).waitFor();
+  const dockLabels = await page.locator(".mobile-dock button span").allTextContents();
+  assert.deepEqual(dockLabels, ["Home", "Sales", "Purchases", "Stock", "More"]);
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true,
+  );
+  await page.locator(".mobile-dock button", { hasText: "More" }).click();
+  await page.locator('[role="dialog"]').getByRole("button", { name: /Money/ }).click();
+  await page.getByRole("heading", { name: "Money" }).waitFor();
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true,
+  );
+
+  // Full Paywall Lock check after 7-day trial expires (with Emergency Backup Export)
+  await page.evaluate(() => {
+    const raw = window.localStorage.getItem("folioSub:local");
+    const rec = raw ? JSON.parse(raw) : { scope: "local", plan: "trial" };
+    rec.trialEndsAt = new Date(Date.now() - 60_000).toISOString();
+    rec.activeUntil = undefined;
+    window.localStorage.setItem("folioSub:local", JSON.stringify(rec));
+  });
+  await page.reload();
+  await page.getByRole("heading", { name: "Choose a plan to continue" }).waitFor();
+  await page.getByRole("button", { name: "Export Backup (.lgz)" }).waitFor();
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true,
+  );
+
+  // Admin Portal route (/admin) renders passkey gate cleanly without errors
+  await page.goto("http://127.0.0.1:4188/admin");
+  await page.getByRole("heading", { name: "Owner Admin Portal" }).waitFor();
+  await page.getByLabel("Admin Passkey").waitFor();
 
   assert.deepEqual(pageErrors, []);
   console.log(

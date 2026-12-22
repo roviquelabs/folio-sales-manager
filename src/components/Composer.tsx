@@ -1,5 +1,10 @@
 import { useState } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
+import {
+  estimateDataUrlKB,
+  shrinkImageForStorage,
+  type BrandImageKind,
+} from "../core/imageShrink.ts";
 import { formatMoney, todayISO, toMinor } from "../core/money.ts";
 import {
   computeLines,
@@ -48,6 +53,17 @@ export type ComposerMode =
   | "Supplier"
   | "Profile"
   | "NewBusiness";
+
+function readImageFile(
+  file: File | undefined,
+  kind: BrandImageKind,
+  onDone: (dataUrl: string) => void,
+) {
+  if (!file) return;
+  void shrinkImageForStorage(file, kind).then((compactUrl) => {
+    if (compactUrl) onDone(compactUrl);
+  });
+}
 
 export function Composer({
   mode,
@@ -164,28 +180,17 @@ export function Composer({
   const [taxId, setTaxId] = useState(
     mode === "Profile" ? book?.profile.taxId || "" : "",
   );
-  const isOdourProfile =
-    mode === "Profile" && /odour|\boe\b/i.test(book?.profile.name || "");
   const [ownerName, setOwnerName] = useState(
-    mode === "Profile"
-      ? book?.profile.ownerName || (isOdourProfile ? "Kashif Khatri" : "")
-      : "",
+    mode === "Profile" ? book?.profile.ownerName || "" : "",
   );
   const [bizPhone, setBizPhone] = useState(
-    mode === "Profile"
-      ? book?.profile.phone || (isOdourProfile ? "+91 9427868790" : "")
-      : "",
+    mode === "Profile" ? book?.profile.phone || "" : "",
   );
   const [bizAddress, setBizAddress] = useState(
-    mode === "Profile"
-      ? book?.profile.address ||
-          (isOdourProfile ? "Odour Elixirs, Dhoraji - 360410" : "")
-      : "",
+    mode === "Profile" ? book?.profile.address || "" : "",
   );
   const [bizInstagram, setBizInstagram] = useState(
-    mode === "Profile"
-      ? book?.profile.instagram || (isOdourProfile ? "@odourelixirs" : "")
-      : "",
+    mode === "Profile" ? book?.profile.instagram || "" : "",
   );
   const [paymentDetails, setPaymentDetails] = useState(
     mode === "Profile" ? book?.profile.paymentDetails || "" : "",
@@ -502,7 +507,7 @@ export function Composer({
               required
               value={bizName}
               onChange={(e) => setBizName(e.target.value)}
-              placeholder="e.g. Odour Elixirs"
+              placeholder="e.g. Acme Studio or Your Brand"
             />
           </label>
           <label className="field">
@@ -570,14 +575,14 @@ export function Composer({
               <input value={taxId} onChange={(e) => setTaxId(e.target.value)} />
             </label>
           )}
-          {mode === "Profile" && (
+          {mode === "Profile" ? (
             <>
               <label className="field">
-                Owner name (for invoice sign)
+                Authorized signatory name (optional)
                 <input
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
-                  placeholder="e.g. Kashif Khatri"
+                  placeholder="e.g. Business Owner"
                 />
               </label>
               <label className="field">
@@ -585,15 +590,15 @@ export function Composer({
                 <input
                   value={bizPhone}
                   onChange={(e) => setBizPhone(e.target.value)}
-                  placeholder="e.g. +91 9427868790"
+                  placeholder="e.g. +91 98765 43210"
                 />
               </label>
               <label className="field">
-                Instagram
+                Instagram / Website
                 <input
                   value={bizInstagram}
                   onChange={(e) => setBizInstagram(e.target.value)}
-                  placeholder="e.g. @odourelixirs"
+                  placeholder="e.g. @yourbrand"
                 />
               </label>
               <label className="field full">
@@ -612,37 +617,143 @@ export function Composer({
                   placeholder="UPI ID, bank details, or payment terms"
                 />
               </label>
-              <label className="field">
-                Brand logo (PNG/JPEG, optional)
+              <div className="field">
+                <span>Business logo (optional · PNG/JPEG)</span>
                 <input
                   type="file"
                   accept="image/png,image/jpeg"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () =>
-                      setLogoDataUrl(String(reader.result || ""));
-                    reader.readAsDataURL(file);
-                  }}
+                  onChange={(e) => readImageFile(e.target.files?.[0], "logo", setLogoDataUrl)}
                 />
-              </label>
-              <label className="field">
-                Custom owner signature (PNG/JPEG, optional)
+                {logoDataUrl ? (
+                  <div className="between" style={{ gap: 8, marginTop: 4 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <img
+                        src={logoDataUrl}
+                        alt="Business logo preview"
+                        style={{ maxHeight: 34, maxWidth: 110, objectFit: "contain", borderRadius: 6 }}
+                      />
+                      <small className="muted" style={{ fontSize: 11 }}>
+                        {estimateDataUrlKB(logoDataUrl)} KB
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setLogoDataUrl("")}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <small className="muted" style={{ fontSize: 11.5 }}>
+                    No logo uploaded — your business name will appear on invoices.
+                  </small>
+                )}
+              </div>
+              <div className="field">
+                <span>Authority signature (optional · PNG/JPEG)</span>
                 <input
                   type="file"
                   accept="image/png,image/jpeg"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () =>
-                      setSignatureDataUrl(String(reader.result || ""));
-                    reader.readAsDataURL(file);
-                  }}
+                  onChange={(e) =>
+                    readImageFile(e.target.files?.[0], "signature", setSignatureDataUrl)
+                  }
                 />
-              </label>
+                {signatureDataUrl ? (
+                  <div className="between" style={{ gap: 8, marginTop: 4 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <img
+                        src={signatureDataUrl}
+                        alt="Authority signature preview"
+                        style={{ maxHeight: 32, maxWidth: 110, objectFit: "contain", borderRadius: 6 }}
+                      />
+                      <small className="muted" style={{ fontSize: 11 }}>
+                        {estimateDataUrlKB(signatureDataUrl)} KB
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setSignatureDataUrl("")}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <small className="muted" style={{ fontSize: 11.5 }}>
+                    No signature uploaded — signatory area stays cleanly blank.
+                  </small>
+                )}
+              </div>
             </>
+          ) : (
+            <details
+              className="full"
+              style={{
+                border: "1px solid var(--line)",
+                borderRadius: 14,
+                padding: "10px 14px",
+                background: "var(--subtle)",
+              }}
+            >
+              <summary style={{ fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                Invoice Logo, Signature &amp; Contact Details (optional)
+              </summary>
+              <div className="form-grid" style={{ marginTop: 12 }}>
+                <div className="field">
+                  <span>Business logo (optional)</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    onChange={(e) => readImageFile(e.target.files?.[0], "logo", setLogoDataUrl)}
+                  />
+                  <small className="muted" style={{ fontSize: 11.5 }}>
+                    {logoDataUrl
+                      ? `Logo optimized (${estimateDataUrlKB(logoDataUrl)} KB)`
+                      : "If empty, invoices show your business name."}
+                  </small>
+                </div>
+                <div className="field">
+                  <span>Authority signature (optional)</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    onChange={(e) =>
+                      readImageFile(e.target.files?.[0], "signature", setSignatureDataUrl)
+                    }
+                  />
+                  <small className="muted" style={{ fontSize: 11.5 }}>
+                    {signatureDataUrl
+                      ? `Signature optimized (${estimateDataUrlKB(signatureDataUrl)} KB)`
+                      : "If empty, authority signature stays blank."}
+                  </small>
+                </div>
+                <label className="field">
+                  Authorized signatory name
+                  <input
+                    value={ownerName}
+                    onChange={(e) => setOwnerName(e.target.value)}
+                    placeholder="e.g. Business Owner"
+                  />
+                </label>
+                <label className="field">
+                  Business phone
+                  <input
+                    value={bizPhone}
+                    onChange={(e) => setBizPhone(e.target.value)}
+                    placeholder="e.g. +91 98765 43210"
+                  />
+                </label>
+                <label className="field full">
+                  Business address
+                  <input
+                    value={bizAddress}
+                    onChange={(e) => setBizAddress(e.target.value)}
+                    placeholder="Shown on PDF invoices"
+                  />
+                </label>
+              </div>
+            </details>
           )}
         </div>
       )}

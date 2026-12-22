@@ -67,7 +67,7 @@ export function AboutPage({ onOpenTour }: { onOpenTour: () => void }) {
         <div className="strip">
           <span className="badge accent">Brand ID: @{GITHUB_USERNAME}</span>
           <span className="badge">Zero Tracking</span>
-          <span className="badge">Web · Android · Desktop</span>
+          <span className="badge">SaaS · Web · Android · Desktop</span>
         </div>
       </section>
 
@@ -126,11 +126,11 @@ export function AboutPage({ onOpenTour }: { onOpenTour: () => void }) {
             </span>
             <span style={{ flex: "1 1 200px", minWidth: 0 }}>
               <small className="muted" style={{ display: "block", fontSize: 11.5 }}>
-                GitHub &amp; Open Source
+                Official Studio Profile
               </small>
               <strong style={{ fontSize: 14 }}>github.com/{GITHUB_USERNAME}</strong>
               <div className="muted" style={{ fontSize: 12 }}>
-                Official GitHub username: {GITHUB_USERNAME}
+                Rovique Labs handle: @{GITHUB_USERNAME}
               </div>
             </span>
             <a

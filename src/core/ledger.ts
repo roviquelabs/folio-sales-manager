@@ -38,7 +38,6 @@ export function createBook(input: {
 }): LedgerBook {
   const cleanName = input.name.trim();
   if (!cleanName) throw Error("Business name is required");
-  const isOdour = /odour|\boe\b/i.test(cleanName);
   const now = new Date().toISOString();
   const id = newId("book");
   const profile: BusinessProfile = {
@@ -48,13 +47,10 @@ export function createBook(input: {
     currency: (input.currency?.trim() || "INR").toUpperCase(),
     taxEnabled: !!input.taxEnabled,
     taxId: input.taxId?.trim() || "",
-    ownerName: input.ownerName?.trim() || (isOdour ? "Kashif Khatri" : undefined),
-    phone: input.phone?.trim() || (isOdour ? "+91 9427868790" : undefined),
-    address:
-      input.address?.trim() ||
-      (isOdour ? "Odour Elixirs, Dhoraji - 360410" : undefined),
-    instagram:
-      input.instagram?.trim() || (isOdour ? "@odourelixirs" : undefined),
+    ownerName: input.ownerName?.trim() || undefined,
+    phone: input.phone?.trim() || undefined,
+    address: input.address?.trim() || undefined,
+    instagram: input.instagram?.trim() || undefined,
     paymentDetails: input.paymentDetails?.trim() || undefined,
     logoDataUrl: input.logoDataUrl || undefined,
     signatureDataUrl: input.signatureDataUrl || undefined,

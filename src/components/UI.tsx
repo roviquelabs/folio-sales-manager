@@ -90,10 +90,12 @@ export function Sheet({
 export function SyncBadge({
   state,
   label,
+  mobileLabel,
   onClick,
 }: {
   state: "synced" | "saving" | "warn" | "error" | "offline";
   label: string;
+  mobileLabel?: string;
   onClick: () => void;
 }) {
   return (
@@ -104,7 +106,8 @@ export function SyncBadge({
       aria-label={`Sync status: ${label}`}
     >
       <span className="sync-dot" aria-hidden="true" />
-      <span>{label}</span>
+      <span className="sync-label-desktop">{label}</span>
+      <span className="sync-label-mobile">{mobileLabel || label}</span>
     </button>
   );
 }

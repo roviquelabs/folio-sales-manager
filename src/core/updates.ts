@@ -182,7 +182,7 @@ export async function checkForUpdates(options?: {
     }
   }
 
-  // 2. Check GitHub Releases API when open-source repository is configured
+  // 2. Check release repository feed when configured
   if (githubRepo && fetcher) {
     try {
       const res = await fetcher(

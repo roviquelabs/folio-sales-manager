@@ -19,13 +19,11 @@ import {
   APP_VERSION,
   DEFAULT_CHANGELOG,
   DEFAULT_STORES,
-  GITHUB_REPO,
   SUPPORT_EMAIL,
 } from "../core/appMeta.ts";
 import {
   buildBugMailtoUrl,
   buildDiagnosticsSnapshot,
-  buildGitHubIssueUrl,
   buildGmailComposeUrl,
   buildReportPayload,
   clearCapturedErrors,
@@ -165,20 +163,6 @@ export function SupportPage({
     });
     window.location.href = url;
     onToast("Opened email app draft");
-  }
-
-  function handleOpenGitHubIssue() {
-    if (!validateForm()) return;
-    const payload = buildCurrentReport();
-    const url = buildGitHubIssueUrl({
-      kind,
-      subject: payload.subject,
-      body: payload.body,
-    });
-    if (url) {
-      window.open(url, "_blank", "noopener,noreferrer");
-      onToast("Opened GitHub issue draft");
-    }
   }
 
   async function handleCopyReport() {
@@ -321,7 +305,7 @@ export function SupportPage({
           </div>
         )}
 
-        {/* GitHub App Downloads (.apk & .exe) */}
+        {/* Official App Downloads (.apk & .exe) */}
         <div
           style={{
             borderTop: "1px solid var(--line)",
@@ -334,25 +318,12 @@ export function SupportPage({
           <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
             <div>
               <strong style={{ fontSize: 13.5 }}>
-                Download Installers via GitHub
+                Download Official App Installers
               </strong>
               <small className="muted" style={{ display: "block", fontSize: 12 }}>
-                Official Android (.apk) &amp; Windows Desktop (.exe) builds from{" "}
-                <code>{GITHUB_REPO}</code>
+                Verified Android (.apk) &amp; Windows Desktop (.exe) builds by Rovique Labs
               </small>
             </div>
-            {releasesUrl && (
-              <a
-                className="btn btn-sm btn-ghost"
-                href={releasesUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <GitBranch size={13} />
-                All releases
-                <ExternalLink size={12} />
-              </a>
-            )}
           </div>
 
           <div className="strip">
@@ -447,7 +418,7 @@ export function SupportPage({
           <div className="between">
             <span className="section-label">What&apos;s New</span>
             <span className="muted" style={{ fontSize: "0.78rem" }}>
-              Release channel: Web / Store / Open Source
+              SaaS Release · Web · Android · Desktop
             </span>
           </div>
           {changelog.map((rel) => (
@@ -664,16 +635,6 @@ export function SupportPage({
             <Mail size={15} />
             Open Mail App
           </button>
-          {GITHUB_REPO && (
-            <button
-              type="button"
-              className="btn"
-              onClick={handleOpenGitHubIssue}
-            >
-              <GitBranch size={15} />
-              GitHub Issue
-            </button>
-          )}
           <button
             type="button"
             className="btn btn-ghost"

@@ -626,3 +626,47 @@ test("updating sales, purchases, expenses, and parties preserves stock & ledger 
   assert.equal(translate("en", "tab.Home"), "Home");
   assert.equal(translate("hi", "tab.Home"), "होम");
 });
+
+test("universal PDF invoice renders business name without logo and leaves empty signature blank", async () => {
+  const { buildInvoicePDF } = await import("../src/core/pdf.ts");
+  let book = createBook({ name: "Aurora Crafts", currency: "USD" });
+  assert.equal(book.profile.ownerName, undefined);
+  assert.equal(book.profile.phone, undefined);
+  assert.equal(book.profile.logoDataUrl, undefined);
+  assert.equal(book.profile.signatureDataUrl, undefined);
+
+  book = addOrUpdateProduct(book, {
+    name: "Ceramic Mug",
+    sku: "CER-MUG-01",
+    category: "Homeware",
+    unit: "pcs",
+    costMinor: 600,
+    priceMinor: 1500,
+    taxRate: 0,
+    stock: 10,
+    minStock: 1,
+  });
+  const mug = book.products[0];
+  book = recordSaleOrOrder(book, {
+    type: "Sale",
+    channel: "In store",
+    customerName: "Maya",
+    lines: [
+      {
+        productId: mug.id,
+        productName: mug.name,
+        qty: 2,
+        unitPriceMinor: mug.priceMinor,
+        unitCostMinor: mug.costMinor,
+        discountMinor: 0,
+        taxRate: 0,
+      },
+    ],
+    account: "Cash",
+  });
+  const doc = await buildInvoicePDF(book.profile, book.transactions[0]);
+  const rawPdf = Buffer.from(doc.output("arraybuffer")).toString("latin1");
+  assert.ok(rawPdf.includes("AURORA CRAFTS"));
+  assert.ok(!rawPdf.includes("Kashif Khatri"));
+  assert.ok(!rawPdf.includes("Odour Elixirs"));
+});

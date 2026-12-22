@@ -47,7 +47,7 @@ export type DriveTransport = {
 };
 
 const SCOPES = [
-  "https://www.googleapis.com/auth/drive.appdata",
+  "https://www.googleapis.com/auth/drive.file",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/userinfo.profile",
 ].join(" ");
@@ -55,8 +55,29 @@ const SCOPES = [
 const CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || "";
 export const googleConfigured = !!CLIENT_ID;
 
-export function canonicalDriveName(bookId: string): string {
-  return `ledgerly-${bookId}.lgz`;
+export const DRIVE_BACKUP_FOLDER = "Folio Sales Manager Backup";
+export const DRIVE_FILE_PREFIX = "Folio Sales Manager Backup - ";
+
+function sanitizeDrivePart(text: string): string {
+  return text
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 48);
+}
+
+export function canonicalDriveName(bookId: string, businessName?: string): string {
+  const cleanName = businessName ? sanitizeDrivePart(businessName) : "";
+  return cleanName
+    ? `${DRIVE_FILE_PREFIX}${cleanName} (${bookId}).lgz`
+    : `${DRIVE_FILE_PREFIX}${bookId}.lgz`;
+}
+
+export function isFolioBackupFileName(name: string): boolean {
+  return (
+    name.endsWith(".lgz") &&
+    (name.startsWith(DRIVE_FILE_PREFIX) || name.startsWith("ledgerly-"))
+  );
 }
 
 async function loadGis(): Promise<GIS> {
@@ -117,15 +138,17 @@ export async function signInWithGoogle(hintEmail = ""): Promise<DriveSession> {
 async function driveFetch(
   token: string,
   path: string,
-  options?: { method?: string; body?: Blob },
+  options?: { method?: string; body?: BodyInit; isUpload?: boolean; contentType?: string },
 ) {
-  const isUpload = !!options?.body;
+  const isUpload = options?.isUpload ?? (!!options?.body && !options?.contentType);
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (options?.contentType) headers["Content-Type"] = options.contentType;
   const res = await fetch(
     `https://www.googleapis.com/${isUpload ? "upload/" : ""}drive/v3/files${path}`,
     {
-      method: options?.method || (isUpload ? "POST" : "GET"),
+      method: options?.method || (options?.body ? "POST" : "GET"),
       body: options?.body,
-      headers: { Authorization: `Bearer ${token}` },
+      headers,
     },
   );
   if (res.status === 401) {
@@ -135,6 +158,40 @@ async function driveFetch(
     throw Error(`Google Drive error (${res.status}). Retry in a moment.`);
   }
   return res;
+}
+
+const folderCache = new Map<string, string>();
+
+async function ensureBackupFolder(token: string): Promise<string> {
+  const cached = folderCache.get(token);
+  if (cached) return cached;
+
+  const escaped = DRIVE_BACKUP_FOLDER.replace(/'/g, "\\'");
+  const q = encodeURIComponent(
+    `mimeType='application/vnd.google-apps.folder' and name='${escaped}' and trashed=false`,
+  );
+  const searchRes = await driveFetch(
+    token,
+    `?spaces=drive&q=${q}&orderBy=modifiedTime%20desc&pageSize=10&fields=files(id,name)`,
+  );
+  const found = (await searchRes.json()) as { files?: Array<{ id: string }> };
+  if (found.files?.[0]?.id) {
+    folderCache.set(token, found.files[0].id);
+    return found.files[0].id;
+  }
+
+  const createRes = await driveFetch(token, "?fields=id,name", {
+    method: "POST",
+    contentType: "application/json; charset=UTF-8",
+    body: JSON.stringify({
+      name: DRIVE_BACKUP_FOLDER,
+      mimeType: "application/vnd.google-apps.folder",
+      appProperties: { folioBackupFolder: "1" },
+    }),
+  });
+  const created = (await createRes.json()) as { id: string };
+  folderCache.set(token, created.id);
+  return created.id;
 }
 
 function multipartGzip(meta: Record<string, unknown>, gzipped: Uint8Array): Blob {
@@ -159,9 +216,12 @@ export const googleDrive: DriveTransport = {
   async listFiles(token) {
     const out: DriveFileMeta[] = [];
     let pageToken = "";
+    const folderFilter = encodeURIComponent(
+      "trashed=false and mimeType!='application/vnd.google-apps.folder'",
+    );
     do {
       const q =
-        "?spaces=appDataFolder&orderBy=modifiedTime%20desc&q=trashed%3Dfalse&pageSize=100" +
+        `?spaces=drive&orderBy=modifiedTime%20desc&q=${folderFilter}&pageSize=100` +
         "&fields=nextPageToken,files(id,name,modifiedTime,size,appProperties)" +
         (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "");
       const res = await driveFetch(token, q);
@@ -172,12 +232,14 @@ export const googleDrive: DriveTransport = {
       out.push(...data.files);
       pageToken = data.nextPageToken || "";
     } while (pageToken);
-    return out.filter((f) => f.name.startsWith("ledgerly-") && f.name.endsWith(".lgz"));
+    return out.filter(
+      (f) => Boolean(f.appProperties?.bookId) || isFolioBackupFileName(f.name),
+    );
   },
 
   async upsertFile(token, book, bytes, existingFileId) {
     const meta: Record<string, unknown> = {
-      name: canonicalDriveName(book.id),
+      name: canonicalDriveName(book.id, book.profile.name),
       appProperties: {
         bookId: book.id,
         rev: String(book.rev),
@@ -185,7 +247,9 @@ export const googleDrive: DriveTransport = {
         updatedAt: book.updatedAt,
       },
     };
-    if (!existingFileId) meta.parents = ["appDataFolder"];
+    if (!existingFileId) {
+      meta.parents = [await ensureBackupFolder(token)];
+    }
     const body = multipartGzip(meta, bytes);
     const path = existingFileId
       ? `/${encodeURIComponent(existingFileId)}?uploadType=multipart&fields=id,name,modifiedTime,size,appProperties`
@@ -193,6 +257,7 @@ export const googleDrive: DriveTransport = {
     const res = await driveFetch(token, path, {
       method: existingFileId ? "PATCH" : "POST",
       body,
+      isUpload: true,
     });
     return (await res.json()) as DriveFileMeta;
   },
@@ -215,6 +280,7 @@ export async function syncBookNow(
     files.find(
       (f) =>
         f.appProperties?.bookId === local.id ||
+        f.name === canonicalDriveName(local.id, local.profile.name) ||
         f.name === canonicalDriveName(local.id),
     );
 

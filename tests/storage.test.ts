@@ -5,13 +5,16 @@ import { toMinor } from "../src/core/money.ts";
 import { addOrUpdateProduct, createBook, recordSaleOrOrder } from "../src/core/ledger.ts";
 import type { LedgerBook } from "../src/core/types.ts";
 import { decodeCompact, encodeCompact } from "../src/storage/compact.ts";
+import { computeFitSize, estimateDataUrlKB } from "../src/core/imageShrink.ts";
 import {
   dbNameForEmail,
   listLocalBooks,
   saveLocalBook,
 } from "../src/storage/idb.ts";
 import {
+  DRIVE_BACKUP_FOLDER,
   canonicalDriveName,
+  isFolioBackupFileName,
   syncAllFromDrive,
   syncBookNow,
   type DriveFileMeta,
@@ -36,7 +39,7 @@ function makeMemoryDrive(): {
       ops.push(existingFileId ? `PATCH:${id}` : `POST:${id}`);
       const meta: DriveFileMeta = {
         id,
-        name: canonicalDriveName(book.id),
+        name: canonicalDriveName(book.id, book.profile.name),
         size: String(bytes.byteLength),
         appProperties: {
           bookId: book.id,
@@ -144,6 +147,10 @@ test("direct Google Drive sync updates canonical file in-place and syncs across 
   const s1 = await syncBookNow(devA, "tok", cloud);
   assert.equal(s1.direction, "pushed");
   assert.equal(files.size, 1);
+  assert.equal(DRIVE_BACKUP_FOLDER, "Folio Sales Manager Backup");
+  const savedMeta = files.get(s1.fileId)?.meta;
+  assert.ok(savedMeta?.name.startsWith("Folio Sales Manager Backup - Luxe Studio"));
+  assert.equal(isFolioBackupFileName(savedMeta?.name || ""), true);
 
   const prod = devA.products[0];
   devA = recordSaleOrOrder(devA, {
@@ -175,4 +182,11 @@ test("direct Google Drive sync updates canonical file in-place and syncs across 
   assert.equal(pulled.books.length, 1);
   assert.equal(pulled.books[0].transactions.length, 1);
   assert.equal(pulled.books[0].transactions[0].orderRef, "IG-88");
+});
+
+test("brand image helper computes compact logo and signature fit dimensions without upscaling", () => {
+  assert.deepEqual(computeFitSize(2400, 1200, 360, 150), { width: 300, height: 150 });
+  assert.deepEqual(computeFitSize(1200, 400, 320, 130), { width: 320, height: 107 });
+  assert.deepEqual(computeFitSize(180, 90, 360, 150), { width: 180, height: 90 });
+  assert.equal(estimateDataUrlKB("data:image/jpeg;base64," + "A".repeat(8192)), 6);
 });

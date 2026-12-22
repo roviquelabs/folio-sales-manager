@@ -594,7 +594,7 @@ export const PurchasesPage = memo(function PurchasesPage({
               <span className="badge">{ledgers.length}</span>
             </div>
             {ledgers.length > 0 && (
-              <label className="search-pill" style={{ maxWidth: 260 }}>
+              <label className="search-pill" style={{ width: "100%", maxWidth: 260, flex: "1 1 180px" }}>
                 <Search size={14} style={{ color: "var(--ink-3)" }} />
                 <input
                   type="search"
