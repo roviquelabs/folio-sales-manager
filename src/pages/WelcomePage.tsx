@@ -332,6 +332,25 @@ export function WelcomePage({
             {err}
           </p>
         )}
+
+        <div
+          className="muted"
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            gap: 12,
+            fontSize: 11.5,
+            marginTop: -4,
+          }}
+        >
+          <a href="/privacy" style={{ color: "inherit" }}>
+            Privacy Policy
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms" style={{ color: "inherit" }}>
+            Terms &amp; Refunds
+          </a>
+        </div>
       </section>
     </main>
   );

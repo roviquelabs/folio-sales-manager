@@ -360,6 +360,12 @@ try {
   await page.getByRole("heading", { name: "Owner Admin Portal" }).waitFor();
   await page.getByLabel("Admin Passkey").waitFor();
 
+  // Public Privacy & Terms routes render cleanly for Google & Cashfree verification
+  await page.goto("http://127.0.0.1:4188/privacy");
+  await page.getByRole("heading", { name: "Privacy Policy" }).waitFor();
+  await page.goto("http://127.0.0.1:4188/terms");
+  await page.getByRole("heading", { name: /Terms of Service/ }).waitFor();
+
   assert.deepEqual(pageErrors, []);
   console.log(
     "PASS fresh Ledgerly E2E (Apple-minimal UI, animated graph, Instagram order, PDF, dark/mobile, compact .lgz backup)",

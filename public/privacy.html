@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy · Folio - Sales Manager</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f5f5f7;
+        --card: #ffffff;
+        --ink: #1d1d1f;
+        --muted: #6e6e73;
+        --line: rgba(0, 0, 0, 0.08);
+        --accent: #0071e3;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #000000;
+          --card: #161618;
+          --ink: #f5f5f7;
+          --muted: #a1a1a6;
+          --line: rgba(255, 255, 255, 0.11);
+          --accent: #0a84ff;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 32px 16px 56px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+        line-height: 1.62;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 28px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 22px;
+      }
+      h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.025em; }
+      h2 { margin: 24px 0 8px; font-size: 17px; letter-spacing: -0.015em; }
+      p, li { color: var(--muted); font-size: 14.5px; }
+      ul { padding-left: 20px; margin: 8px 0; }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .meta { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+      .nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; font-size: 13.5px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="nav">
+        <a href="/">← Back to Folio - Sales Manager</a>
+        <a href="/terms">Terms of Service</a>
+      </div>
+      <h1>Privacy Policy</h1>
+      <p class="meta">Effective Date: December 22, 2026 · Folio - Sales Manager by Rovique Labs</p>
+
+      <p>
+        Rovique Labs ("we", "our") builds <strong>Folio - Sales Manager</strong> with a privacy-first architecture. Your business sales, inventory, purchases, supplier ledgers, and customer invoices remain under your control on your device and in your personal Google Drive.
+      </p>
+
+      <h2>1. Data We Collect &amp; Where It Is Stored</h2>
+      <ul>
+        <li><strong>Local Device Storage:</strong> Your business books, products, invoices, and optional PIN lock hash are stored locally on your device in IndexedDB / local storage.</li>
+        <li><strong>Google Account &amp; Google Drive (Optional Sync):</strong> When you choose <em>Continue with Google</em>, we authenticate via Google OAuth and request your email address, basic profile name/avatar, and the <code>https://www.googleapis.com/auth/drive.file</code> scope. Your compressed <code>.lgz</code> backup files are saved directly inside a folder named <strong>Folio Sales Manager Backup</strong> in your own Google Drive.</li>
+        <li><strong>Subscription &amp; Billing Records:</strong> When upgrading via Cashfree Payments, payment details (card/UPI/banking credentials) are processed directly by Cashfree. We store only your Google email address, subscription plan status, validity dates, and Cashfree order reference so your license syncs across your devices.</li>
+      </ul>
+
+      <h2>2. How We Use Google User Data (Limited Use Disclosure)</h2>
+      <p>
+        Folio - Sales Manager uses Google user data strictly to authenticate your workspace identity and sync your own business backup files across your devices. We do not sell, rent, share, or transfer Google user data to third parties for advertising, analytics, or AI training. Our use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.
+      </p>
+
+      <h2>3. Data Retention &amp; Deletion</h2>
+      <p>
+        You may delete your local data anytime from your browser/app settings, remove the <strong>Folio Sales Manager Backup</strong> folder directly inside Google Drive, or revoke app access at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">Google Account Permissions</a>. To delete server-side subscription entitlement metadata, email <a href="mailto:roviquelabs@gmail.com">roviquelabs@gmail.com</a>.
+      </p>
+
+      <h2>4. Contact</h2>
+      <p>
+        Questions about this Privacy Policy? Contact <strong>Rovique Labs</strong> at <a href="mailto:roviquelabs@gmail.com">roviquelabs@gmail.com</a> or <a href="mailto:khatrimkashif@gmail.com">khatrimkashif@gmail.com</a>.
+      </p>
+    </main>
+  </body>
+</html>

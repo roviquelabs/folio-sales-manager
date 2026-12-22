@@ -145,6 +145,11 @@ const AdminPortalPage = lazy(() =>
     default: m.AdminPortalPage,
   })),
 );
+const LegalPage = lazy(() =>
+  import("./pages/LegalPage.tsx").then((m) => ({
+    default: m.LegalPage,
+  })),
+);
 const PurchasesPage = lazy(() =>
   import("./pages/PurchasesPage.tsx").then((m) => ({
     default: m.PurchasesPage,
@@ -274,6 +279,13 @@ export function App() {
       window.location.pathname === "/admin" ||
       new URLSearchParams(window.location.search).get("admin") === "1"
     );
+  });
+  const [legalDoc, setLegalDoc] = useState<"privacy" | "terms" | null>(() => {
+    if (typeof window === "undefined") return null;
+    const p = window.location.pathname.toLowerCase();
+    if (p === "/privacy" || p === "/privacy.html") return "privacy";
+    if (p === "/terms" || p === "/terms.html") return "terms";
+    return null;
   });
   const [showTour, setShowTour] = useState(
     () => !localStorage.getItem("folioTourSeen"),
@@ -727,6 +739,30 @@ export function App() {
     setSignedOut(true);
     setPinUnlocked(false);
     setTab("Home");
+  }
+
+  if (legalDoc) {
+    return (
+      <I18nContext.Provider value={i18nValue}>
+        <Suspense fallback={<AppLoader label="Loading document…" />}>
+          <LegalPage
+            doc={legalDoc}
+            onSwitch={(next) => {
+              setLegalDoc(next);
+              if (typeof window !== "undefined") {
+                window.history.replaceState({}, "", `/${next}`);
+              }
+            }}
+            onBack={() => {
+              setLegalDoc(null);
+              if (typeof window !== "undefined") {
+                window.history.replaceState({}, "", "/");
+              }
+            }}
+          />
+        </Suspense>
+      </I18nContext.Provider>
+    );
   }
 
   if (showAdmin) {

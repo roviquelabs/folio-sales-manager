@@ -68,6 +68,12 @@ export function AboutPage({ onOpenTour }: { onOpenTour: () => void }) {
           <span className="badge accent">Brand ID: @{GITHUB_USERNAME}</span>
           <span className="badge">Zero Tracking</span>
           <span className="badge">SaaS · Web · Android · Desktop</span>
+          <a className="badge" href="/privacy" style={{ textDecoration: "none" }}>
+            Privacy Policy
+          </a>
+          <a className="badge" href="/terms" style={{ textDecoration: "none" }}>
+            Terms &amp; Refunds
+          </a>
         </div>
       </section>
 
