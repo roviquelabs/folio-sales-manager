@@ -784,6 +784,7 @@ html.dark .brand-wordmark .logo-light {
   justify-content: space-between;
   gap: 14px;
   font-size: 12.5px;
+  white-space: nowrap;
 }
 
 .chart-tooltip-swatch {

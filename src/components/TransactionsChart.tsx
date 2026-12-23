@@ -264,9 +264,9 @@ export const TransactionsChart = memo(function TransactionsChart({
                   className="chart-tooltip"
                   style={{
                     left: `${
-                      activeCoord.x > W * 0.62
-                        ? Math.max(20, (activeCoord.x / W) * 100 - 19)
-                        : Math.min(80, (activeCoord.x / W) * 100 + 19)
+                      activeCoord.x > W * 0.52
+                        ? Math.max(24, (activeCoord.x / W) * 100 - 22)
+                        : Math.min(76, (activeCoord.x / W) * 100 + 22)
                     }%`,
                     top: `${Math.min(72, Math.max(24, (activeCoord.y / H) * 100))}%`,
                   }}
