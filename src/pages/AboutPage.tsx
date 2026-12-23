@@ -80,7 +80,7 @@ export function AboutPage() {
               </small>
               <strong style={{ fontSize: 14 }}>{APP_ORG}</strong>
               <div className="muted" style={{ fontSize: 12 }}>
-                Official handle / ID: @{GITHUB_USERNAME}
+                @{GITHUB_USERNAME}
               </div>
             </span>
             <a className="btn btn-sm" href={`mailto:${COMPANY_EMAIL}`}>
@@ -99,7 +99,7 @@ export function AboutPage() {
               </small>
               <strong style={{ fontSize: 14 }}>{DESIGNER_NAME}</strong>
               <div className="muted" style={{ fontSize: 12 }}>
-                Product design, UI/UX &amp; engineering
+                Product &amp; Engineering
               </div>
             </span>
             <a className="btn btn-sm" href={`mailto:${DESIGNER_EMAIL}`}>
@@ -117,9 +117,6 @@ export function AboutPage() {
                 Official Studio Profile
               </small>
               <strong style={{ fontSize: 14 }}>github.com/{GITHUB_USERNAME}</strong>
-              <div className="muted" style={{ fontSize: 12 }}>
-                Rovique Labs handle: @{GITHUB_USERNAME}
-              </div>
             </span>
             <a
               className="btn btn-sm"

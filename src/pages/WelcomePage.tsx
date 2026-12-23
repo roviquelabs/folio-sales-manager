@@ -124,8 +124,8 @@ export function WelcomePage({
               <h1>{t("welcome.setupTitle")}</h1>
               <p>
                 {connectedEmail
-                  ? "Your Google account is connected. Create your first business—every transaction saves compactly to your Drive right away."
-                  : "Start locally on this device. You can connect Google Drive anytime from Settings."}
+                  ? "Connected. Create your business to sync with Google Drive."
+                  : "Saved on this device. Connect Google anytime in Settings."}
               </p>
             </div>
             <details

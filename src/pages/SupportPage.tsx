@@ -79,6 +79,7 @@ export function SupportPage({
   onToast: (msg: string) => void;
 }) {
   const [showReportForm, setShowReportForm] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
   const [kind, setKind] = useState<ReportKind>("bug");
   const [title, setTitle] = useState("");
   const [severity, setSeverity] = useState<BugSeverity>("Medium");
@@ -329,10 +330,10 @@ export function SupportPage({
           <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
             <div>
               <strong style={{ fontSize: 13.5 }}>
-                Download Official App Installers
+                App Installers
               </strong>
               <small className="muted" style={{ display: "block", fontSize: 12 }}>
-                Verified Android (.apk) &amp; Windows Desktop (.exe) builds by Rovique Labs
+                Android (.apk) &amp; Windows (.exe)
               </small>
             </div>
           </div>
@@ -424,31 +425,59 @@ export function SupportPage({
             </div>
           )}
 
-        {/* What's New / Changelog */}
-        <div className="stack" style={{ gap: 10 }}>
-          <div className="between">
+        {/* What's New / Changelog (Collapsible) */}
+        <div
+          style={{
+            borderTop: "1px solid var(--line)",
+            paddingTop: 12,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <button
+            type="button"
+            className="between"
+            aria-expanded={showChangelog}
+            onClick={() => setShowChangelog((v) => !v)}
+            style={{
+              width: "100%",
+              border: 0,
+              background: "transparent",
+              color: "inherit",
+              padding: "2px 0",
+              textAlign: "left",
+              cursor: "pointer",
+            }}
+          >
             <span className="section-label">What&apos;s New</span>
-            <span className="muted" style={{ fontSize: "0.78rem" }}>
-              SaaS Release · Web · Android · Desktop
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="muted" style={{ fontSize: "0.78rem" }}>
+                v{APP_VERSION}
+              </span>
+              {showChangelog ? (
+                <ChevronUp size={15} style={{ color: "var(--ink-3)" }} />
+              ) : (
+                <ChevronDown size={15} style={{ color: "var(--ink-3)" }} />
+              )}
             </span>
-          </div>
-          {changelog.map((rel) => (
-            <div key={rel.version} className="changelog-card">
-              <div className="between" style={{ marginBottom: 6 }}>
-                <strong>
-                  {rel.title || `v${rel.version}`}
-                </strong>
-                <span className="muted" style={{ fontSize: "0.78rem" }}>
-                  v{rel.version} · {rel.date}
-                </span>
+          </button>
+          {showChangelog &&
+            changelog.map((rel) => (
+              <div key={rel.version} className="changelog-card">
+                <div className="between" style={{ marginBottom: 6 }}>
+                  <strong>{rel.title || `v${rel.version}`}</strong>
+                  <span className="muted" style={{ fontSize: "0.78rem" }}>
+                    v{rel.version} · {rel.date}
+                  </span>
+                </div>
+                <ul className="changelog-list">
+                  {rel.highlights.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
               </div>
-              <ul className="changelog-list">
-                {rel.highlights.map((item, idx) => (
-                  <li key={idx}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
+            ))}
         </div>
       </section>
 
@@ -659,7 +688,7 @@ export function SupportPage({
             </div>
           </div>
           <small className="muted" style={{ display: "block", marginTop: 4 }}>
-            Only app version, browser/OS, sync state, and recent errors are attached — financial &amp; customer records are never included.
+            Includes version, device &amp; error logs only (no business data).
           </small>
           {showDiagPreview && (
             <pre className="diag-pre">{diagnosticsText}</pre>

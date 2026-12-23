@@ -53,8 +53,7 @@ const EN = {
   "tab.Support": "App Support",
   "tab.About": "About",
   "welcome.headline": "Your books, synced everywhere.",
-  "welcome.sub":
-    "Sign in with your Google account once. Every sale, channel order, and expense compresses compactly and syncs directly to your Drive.",
+  "welcome.sub": "Sales, stock & invoices synced to Google Drive.",
   "welcome.google": "Continue with Google",
   "welcome.offline": "Guest mode",
   "welcome.resumeOffline": "Continue as guest",

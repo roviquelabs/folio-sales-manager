@@ -284,9 +284,9 @@ textarea:focus {
 .surface {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: 24px;
   box-shadow: var(--shadow-card);
-  padding: 20px;
+  padding: 22px;
   animation: riseIn 0.45s var(--spring) backwards;
 }
 
@@ -659,10 +659,10 @@ html.dark .brand-wordmark .logo-light {
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 26px 24px 104px;
+  padding: 28px 28px 112px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 22px;
 }
 
 .page-head {
@@ -685,7 +685,7 @@ html.dark .brand-wordmark .logo-light {
 .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: 18px;
 }
 
 .chart-card {
@@ -852,7 +852,7 @@ html.dark .brand-wordmark .logo-light {
 .split-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
 }
 
 .row-list {
@@ -864,8 +864,8 @@ html.dark .brand-wordmark .logo-light {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 11px 10px;
+  gap: 14px;
+  padding: 13px 12px;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 12px;
@@ -1781,7 +1781,7 @@ html.dark .brand-wordmark .logo-light {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .strip {
@@ -1962,7 +1962,8 @@ html.dark .brand-wordmark .logo-light {
     display: none !important;
   }
   .page-wrap {
-    padding: 16px 14px calc(98px + env(safe-area-inset-bottom));
+    padding: 18px 16px calc(134px + env(safe-area-inset-bottom));
+    gap: 18px;
   }
   .hero-figure {
     font-size: 30px;

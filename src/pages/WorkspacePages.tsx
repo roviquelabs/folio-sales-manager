@@ -1541,7 +1541,7 @@ export const SettingsPage = memo(function SettingsPage({
               <small className="muted">
                 {session
                   ? `${session.user.email} · ${syncLabel}${lastSyncedAt ? ` (${lastSyncedAt})` : ""}`
-                  : 'Saves directly to "Folio Sales Manager Backup" in your Google Drive.'}
+                  : 'Syncs to "Folio Sales Manager Backup" in Drive'}
               </small>
             </div>
           </div>
@@ -1629,8 +1629,7 @@ export const SettingsPage = memo(function SettingsPage({
         <div>
           <h3 style={{ margin: "0 0 4px" }}>Backup &amp; Restore</h3>
           <p className="muted" style={{ margin: 0 }}>
-            Saves a single compact gzipped <code>.lgz</code> snapshot (~80%
-            smaller than JSON) with zero clutter.
+            Compact <code>.lgz</code> snapshot backup
           </p>
         </div>
 
@@ -1719,11 +1718,11 @@ export const SettingsPage = memo(function SettingsPage({
               <Lock size={18} />
             </span>
             <div>
-              <h3 style={{ margin: 0 }}>App Lock PIN (Optional)</h3>
+              <h3 style={{ margin: 0 }}>App Lock PIN</h3>
               <small className="muted">
                 {pinRecord
-                  ? `Active · ${pinRecord.length}-digit PIN asked on app open & reload`
-                  : "Optionally protect your workspace with a 4- or 6-digit PIN"}
+                  ? `Active · ${pinRecord.length}-digit PIN on launch`
+                  : "4- or 6-digit passcode on launch (optional)"}
               </small>
             </div>
           </div>
@@ -2041,7 +2040,7 @@ export const SettingsPage = memo(function SettingsPage({
           <div>
             <h3 style={{ margin: 0 }}>{t("label.language")}</h3>
             <small className="muted">
-              Choose your preferred interface language (English default)
+              App display language
             </small>
           </div>
         </div>

@@ -360,8 +360,7 @@ export const TransactionsChart = memo(function TransactionsChart({
         >
           <strong>No transactions yet</strong>
           <span className="muted">
-            Record your first sale or channel order to bring the live curve to
-            life.
+            Add your first sale to bring the chart to life.
           </span>
           <button
             type="button"
