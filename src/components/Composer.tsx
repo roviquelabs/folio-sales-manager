@@ -7,8 +7,14 @@ import {
 } from "../core/imageShrink.ts";
 import { formatMoney, todayISO, toMinor } from "../core/money.ts";
 import {
+  computeCustomerLedgers,
   computeLines,
+  findCustomerMatches,
+  findDuplicateCustomersByName,
+  generateCustomerCode,
   generateSku,
+  getPartyCustomerCode,
+  isCustomerKind,
   isSupplierKind,
   productDisplayName,
 } from "../core/ledger.ts";
@@ -96,6 +102,8 @@ export function Composer({
     partyId?: string;
     customerName?: string;
     customerPhone?: string;
+    customerCode?: string;
+    createNewCustomer?: boolean;
     lines: OrderLine[];
     shippingChargedMinor: number;
     courierCostMinor: number;
@@ -136,6 +144,7 @@ export function Composer({
   onDeleteProduct?: (productId: string) => Promise<void>;
   onSaveParty: (input: {
     id?: string;
+    customerCode?: string;
     name: string;
     kind: PartyKind;
     phone?: string;
@@ -240,9 +249,22 @@ export function Composer({
   const [partyKind, setPartyKind] = useState<PartyKind>(
     editParty?.kind || (mode === "Supplier" ? "Wholesaler" : "Customer"),
   );
+  const [partyCode, setPartyCode] = useState(
+    editParty?.customerCode ||
+      (editParty && isCustomerKind(editParty.kind)
+        ? getPartyCustomerCode(editParty)
+        : ""),
+  );
+  const [partyCodeTouched, setPartyCodeTouched] = useState(!!editParty?.customerCode);
   const [phone, setPhone] = useState(editParty?.phone || "");
   const [email, setEmail] = useState(editParty?.email || "");
   const [address, setAddress] = useState(editParty?.address || "");
+  const [dupPartyPrompt, setDupPartyPrompt] = useState<{
+    matches: Party[];
+    suggestedCode: string;
+    customName: string;
+    customCode: string;
+  } | null>(null);
 
   // Transaction shared state
   const [date, setDate] = useState(editTx?.date || todayISO());
@@ -251,18 +273,31 @@ export function Composer({
   );
   const [channel, setChannel] = useState<Channel>(editTx?.channel || "In store");
   const [orderRef, setOrderRef] = useState(editTx?.orderRef || "");
+  const initialParty =
+    book?.parties.find((p) => p.id === (editTx?.partyId || defaultPartyId || "")) ||
+    undefined;
   const [partyId, setPartyId] = useState(editTx?.partyId || defaultPartyId || "");
   const [supplierName, setSupplierName] = useState("");
   const [supplierKind, setSupplierKind] = useState<
     "Wholesaler" | "Manufacturer" | "Supplier"
   >("Wholesaler");
   const [supplierPhone, setSupplierPhone] = useState("");
+  const [customerSearch, setCustomerSearch] = useState("");
   const [customerName, setCustomerName] = useState(
-    editTx && editTx.partyName && editTx.partyName !== "Walk-in"
-      ? editTx.partyName
-      : "",
+    initialParty?.name ||
+      (editTx && editTx.partyName && editTx.partyName !== "Walk-in"
+        ? editTx.partyName
+        : ""),
   );
-  const [customerPhone, setCustomerPhone] = useState(editTx?.partyPhone || "");
+  const [customerPhone, setCustomerPhone] = useState(
+    initialParty?.phone || editTx?.partyPhone || "",
+  );
+  const [dupSalePrompt, setDupSalePrompt] = useState<{
+    matches: Party[];
+    suggestedCode: string;
+    newName: string;
+    newCode: string;
+  } | null>(null);
   const [account, setAccount] = useState<Wallet>(editTx?.account || "Cash");
   const [paymentMode, setPaymentMode] = useState<"Paid" | "Partial" | "Credit">(
     editTx
@@ -328,6 +363,31 @@ export function Composer({
 
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const customerLedgers =
+    (mode === "Sale" || mode === "Order") && book
+      ? computeCustomerLedgers(book)
+      : [];
+  const selectedCustomer =
+    (mode === "Sale" || mode === "Order") && book && partyId
+      ? book.parties.find((p) => p.id === partyId)
+      : undefined;
+  const selectedCustomerLedger = selectedCustomer
+    ? customerLedgers.find((l) => l.key === selectedCustomer.id)
+    : undefined;
+  const customerQueryText = (customerSearch || customerName || customerPhone).trim();
+  const matchedCustomers =
+    (mode === "Sale" || mode === "Order") && book && !selectedCustomer && customerQueryText
+      ? findCustomerMatches(book, customerQueryText).slice(0, 5)
+      : [];
+
+  function selectCustomerAccount(p: Party) {
+    setPartyId(p.id);
+    setCustomerName(p.name);
+    setCustomerPhone(p.phone || "");
+    setCustomerSearch("");
+    setDupSalePrompt(null);
+  }
 
   const products = book?.products || [];
   const filteredProducts = products.filter((p) =>
@@ -420,8 +480,30 @@ export function Composer({
           trackStock: hasStock,
         });
       } else if (mode === "Party" || mode === "Supplier") {
+        if (
+          !isEditingParty &&
+          isCustomerKind(partyKind) &&
+          book &&
+          !dupPartyPrompt
+        ) {
+          const matches = findDuplicateCustomersByName(book, partyName);
+          if (matches.length > 0) {
+            const suggestedCode = generateCustomerCode(partyName, book.parties);
+            setDupPartyPrompt({
+              matches,
+              suggestedCode,
+              customName: `${partyName.trim()} (${matches.length + 1})`,
+              customCode: suggestedCode,
+            });
+            setBusy(false);
+            return;
+          }
+        }
         await onSaveParty({
           id: editParty?.id || undefined,
+          customerCode: isCustomerKind(partyKind)
+            ? (partyCode || generateCustomerCode(partyName, book?.parties || [], editParty?.id)).trim()
+            : undefined,
           name: partyName,
           kind: partyKind,
           phone,
@@ -464,6 +546,21 @@ export function Composer({
           note,
         });
       } else {
+        const cleanCustName = customerName.trim();
+        if (!partyId && cleanCustName && book) {
+          const dupes = findDuplicateCustomersByName(book, cleanCustName);
+          if (dupes.length > 0) {
+            const suggestedCode = generateCustomerCode(cleanCustName, book.parties);
+            setDupSalePrompt({
+              matches: dupes,
+              suggestedCode,
+              newName: cleanCustName,
+              newCode: suggestedCode,
+            });
+            setBusy(false);
+            return;
+          }
+        }
         const paidMinor =
           txKind === "Order" || paymentMode === "Credit"
             ? 0
@@ -477,7 +574,7 @@ export function Composer({
           channel,
           orderRef,
           partyId: partyId || undefined,
-          customerName: customerName.trim() || undefined,
+          customerName: cleanCustName || undefined,
           customerPhone: customerPhone.trim() || undefined,
           lines,
           shippingChargedMinor: toMinor(shipping || "0"),
@@ -896,52 +993,165 @@ export function Composer({
       )}
 
       {(mode === "Party" || mode === "Supplier") && (
-        <div className="form-grid">
-          <label className="field full">
-            {mode === "Supplier" ? "Manufacturer / Wholesaler name" : "Name"}
-            <input
-              required
-              value={partyName}
-              onChange={(e) => setPartyName(e.target.value)}
-              placeholder={
-                mode === "Supplier"
-                  ? "e.g. Royal Glass Bottles / Aroma Essence"
-                  : undefined
-              }
-            />
-          </label>
-          <label className="field">
-            Account type
-            <select
-              value={partyKind}
-              onChange={(e) => setPartyKind(e.target.value as PartyKind)}
+        <div className="stack" style={{ gap: 12 }}>
+          <div className="form-grid">
+            <label className="field full">
+              {mode === "Supplier" ? "Manufacturer / Wholesaler name" : "Name"}
+              <input
+                required
+                value={partyName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPartyName(val);
+                  setDupPartyPrompt(null);
+                  if (!isEditingParty && !partyCodeTouched && isCustomerKind(partyKind) && book) {
+                    setPartyCode(val.trim() ? generateCustomerCode(val, book.parties) : "");
+                  }
+                }}
+                placeholder={
+                  mode === "Supplier"
+                    ? "e.g. Royal Glass Bottles / Aroma Essence"
+                    : undefined
+                }
+              />
+            </label>
+            <label className="field">
+              Account type
+              <select
+                value={partyKind}
+                onChange={(e) => {
+                  const nextKind = e.target.value as PartyKind;
+                  setPartyKind(nextKind);
+                  setDupPartyPrompt(null);
+                  if (isCustomerKind(nextKind) && !partyCode && partyName.trim() && book) {
+                    setPartyCode(generateCustomerCode(partyName, book.parties, editParty?.id));
+                  }
+                }}
+              >
+                <option value="Wholesaler">Wholesaler</option>
+                <option value="Manufacturer">Manufacturer</option>
+                <option value="Supplier">Supplier</option>
+                <option value="Customer">Customer</option>
+                <option value="Both">Both</option>
+              </select>
+            </label>
+            {isCustomerKind(partyKind) && (
+              <label className="field">
+                Customer ID (unique)
+                <input
+                  value={partyCode}
+                  onChange={(e) => {
+                    setPartyCodeTouched(true);
+                    setPartyCode(e.target.value.toUpperCase());
+                  }}
+                  placeholder="Auto (e.g. CUST-AAR-01)"
+                />
+              </label>
+            )}
+            <label className="field">
+              Phone
+              <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </label>
+            <label className="field">
+              Email
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+            <label className="field full">
+              Address
+              <input
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+              />
+            </label>
+          </div>
+
+          {dupPartyPrompt && (
+            <div
+              className="surface stack"
+              role="region"
+              aria-label="Duplicate customer name confirmation"
+              style={{
+                padding: 14,
+                borderRadius: 16,
+                background: "var(--amber-soft)",
+                border: "1px solid var(--line-strong)",
+                gap: 10,
+              }}
             >
-              <option value="Wholesaler">Wholesaler</option>
-              <option value="Manufacturer">Manufacturer</option>
-              <option value="Supplier">Supplier</option>
-              <option value="Customer">Customer</option>
-              <option value="Both">Both</option>
-            </select>
-          </label>
-          <label className="field">
-            Phone
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </label>
-          <label className="field">
-            Email
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            Address
-            <input
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-            />
-          </label>
+              <strong style={{ fontSize: 13.5 }}>
+                Customer "{partyName.trim()}" already exists (
+                {dupPartyPrompt.matches.map((m) => getPartyCustomerCode(m)).join(", ")})
+              </strong>
+              <small className="muted">
+                Choose a distinct display name or keep the new unique ID below to create a separate customer account:
+              </small>
+              <div className="form-grid">
+                <label className="field">
+                  New account name
+                  <input
+                    value={dupPartyPrompt.customName}
+                    onChange={(e) =>
+                      setDupPartyPrompt((d) =>
+                        d ? { ...d, customName: e.target.value } : d,
+                      )
+                    }
+                  />
+                </label>
+                <label className="field">
+                  New unique Customer ID
+                  <input
+                    value={dupPartyPrompt.customCode}
+                    onChange={(e) =>
+                      setDupPartyPrompt((d) =>
+                        d
+                          ? { ...d, customCode: e.target.value.toUpperCase() }
+                          : d,
+                      )
+                    }
+                  />
+                </label>
+              </div>
+              <div className="strip">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setErr("");
+                    try {
+                      await onSaveParty({
+                        name: dupPartyPrompt.customName.trim() || partyName.trim(),
+                        customerCode:
+                          dupPartyPrompt.customCode.trim() || dupPartyPrompt.suggestedCode,
+                        kind: partyKind,
+                        phone,
+                        email,
+                        address,
+                      });
+                    } catch (ex) {
+                      setErr((ex as Error).message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Create with {dupPartyPrompt.customCode || dupPartyPrompt.suggestedCode}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setDupPartyPrompt(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1107,38 +1317,311 @@ export function Composer({
                     placeholder="e.g. IG-2041"
                   />
                 </label>
-                <label className="field">
-                  Customer name (optional)
-                  <input
-                    list="folio-customers"
-                    value={customerName}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCustomerName(val);
-                      const match = book.parties.find(
-                        (p) => p.name.toLowerCase() === val.trim().toLowerCase(),
-                      );
-                      if (match?.phone && !customerPhone) {
-                        setCustomerPhone(match.phone);
-                      }
+
+                {selectedCustomer ? (
+                  <div
+                    className="surface between full"
+                    style={{
+                      padding: "10px 14px",
+                      borderRadius: 14,
+                      background: "var(--subtle)",
+                      gap: 10,
+                      flexWrap: "wrap",
                     }}
-                    placeholder="Walk-in or enter customer name"
-                  />
-                  <datalist id="folio-customers">
-                    {book.parties.map((p) => (
-                      <option key={p.id} value={p.name} />
-                    ))}
-                  </datalist>
-                </label>
-                <label className="field">
-                  Customer phone (optional)
-                  <input
-                    type="tel"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    placeholder="WhatsApp number (e.g. 9876543210)"
-                  />
-                </label>
+                  >
+                    <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 13.5 }}>{selectedCustomer.name}</strong>
+                        <span className="badge accent">
+                          {getPartyCustomerCode(selectedCustomer)}
+                        </span>
+                        {selectedCustomerLedger && selectedCustomerLedger.balanceDueMinor > 0 ? (
+                          <span className="badge warn">
+                            {formatMoney(selectedCustomerLedger.balanceDueMinor, ccy)} due
+                          </span>
+                        ) : selectedCustomerLedger && selectedCustomerLedger.totalBilledMinor > 0 ? (
+                          <span className="badge good">Paid</span>
+                        ) : null}
+                      </span>
+                      {selectedCustomer.phone && (
+                        <small className="muted">{selectedCustomer.phone}</small>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setPartyId("");
+                        setDupSalePrompt(null);
+                      }}
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {book.parties.some((p) => isCustomerKind(p.kind)) && (
+                      <label className="field full">
+                        Find existing customer (name, phone, or ID)
+                        <input
+                          type="search"
+                          value={customerSearch}
+                          onChange={(e) => {
+                            setCustomerSearch(e.target.value);
+                            setDupSalePrompt(null);
+                          }}
+                          placeholder="Search Aarav, 9876543210, or CUST-AAR-01…"
+                        />
+                      </label>
+                    )}
+
+                    <label className="field">
+                      Customer name (optional)
+                      <input
+                        value={customerName}
+                        onChange={(e) => {
+                          setCustomerName(e.target.value);
+                          setDupSalePrompt(null);
+                        }}
+                        placeholder="Walk-in or new customer name"
+                      />
+                    </label>
+                    <label className="field">
+                      Customer phone (optional)
+                      <input
+                        type="tel"
+                        value={customerPhone}
+                        onChange={(e) => {
+                          setCustomerPhone(e.target.value);
+                          setDupSalePrompt(null);
+                        }}
+                        placeholder="WhatsApp number (e.g. 9876543210)"
+                      />
+                    </label>
+
+                    {matchedCustomers.length > 0 && !dupSalePrompt && (
+                      <div
+                        className="surface stack full"
+                        style={{ padding: 10, borderRadius: 14, gap: 6, background: "var(--subtle)" }}
+                      >
+                        <small className="muted" style={{ fontSize: 11.5 }}>
+                          Existing customer accounts — tap to add sale to their account:
+                        </small>
+                        <div className="row-list" style={{ gap: 6 }}>
+                          {matchedCustomers.map((m) => {
+                            const led = customerLedgers.find((l) => l.key === m.id);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                className="row-item"
+                                style={{ padding: "8px 12px" }}
+                                onClick={() => selectCustomerAccount(m)}
+                              >
+                                <span style={{ flex: 1, textAlign: "left" }}>
+                                  <strong style={{ fontSize: 13 }}>{m.name}</strong>
+                                  <div className="muted" style={{ fontSize: 11.5 }}>
+                                    {getPartyCustomerCode(m)}
+                                    {m.phone ? ` · ${m.phone}` : ""}
+                                  </div>
+                                </span>
+                                {led && led.balanceDueMinor > 0 ? (
+                                  <span className="badge warn">
+                                    {formatMoney(led.balanceDueMinor, ccy)} due
+                                  </span>
+                                ) : led && led.totalBilledMinor > 0 ? (
+                                  <span className="badge good">Paid</span>
+                                ) : (
+                                  <span className="badge accent">Select</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {dupSalePrompt && (
+                      <div
+                        className="surface stack full"
+                        role="region"
+                        aria-label="Choose existing or new customer account"
+                        style={{
+                          padding: 14,
+                          borderRadius: 16,
+                          background: "var(--amber-soft)",
+                          border: "1px solid var(--line-strong)",
+                          gap: 10,
+                        }}
+                      >
+                        <strong style={{ fontSize: 13.5 }}>
+                          Customer "{customerName.trim()}" already exists
+                        </strong>
+                        <small className="muted">
+                          Add this {txKind.toLowerCase()} to an existing account or create a new customer with a new ID:
+                        </small>
+                        <div className="row-list" style={{ gap: 6 }}>
+                          {dupSalePrompt.matches.map((m) => {
+                            const code = getPartyCustomerCode(m);
+                            const led = customerLedgers.find((l) => l.key === m.id);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                className="row-item"
+                                style={{ padding: "8px 12px" }}
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  setErr("");
+                                  try {
+                                    const paidMinor =
+                                      txKind === "Order" || paymentMode === "Credit"
+                                        ? 0
+                                        : paymentMode === "Paid"
+                                          ? liveTotalMinor
+                                          : toMinor(paidInput || "0");
+                                    await onSaveSale({
+                                      id: editTx?.id || undefined,
+                                      date,
+                                      type: txKind,
+                                      channel,
+                                      orderRef,
+                                      partyId: m.id,
+                                      customerName: m.name,
+                                      customerPhone: customerPhone.trim() || m.phone || undefined,
+                                      lines,
+                                      shippingChargedMinor: toMinor(shipping || "0"),
+                                      courierCostMinor: toMinor(courier || "0"),
+                                      commissionMinor: toMinor(commission || "0"),
+                                      packagingCostMinor: toMinor(packing || "0"),
+                                      discountMinor: toMinor(discount || "0"),
+                                      account,
+                                      paidMinor,
+                                      note,
+                                    });
+                                  } catch (ex) {
+                                    setErr((ex as Error).message);
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                              >
+                                <span style={{ flex: 1, textAlign: "left" }}>
+                                  <strong style={{ fontSize: 13 }}>
+                                    Use {m.name} ({code})
+                                  </strong>
+                                  <div className="muted" style={{ fontSize: 11.5 }}>
+                                    {m.phone || "No phone"}
+                                    {led && led.balanceDueMinor > 0
+                                      ? ` · ${formatMoney(led.balanceDueMinor, ccy)} due`
+                                      : led && led.totalBilledMinor > 0
+                                        ? " · Paid"
+                                        : ""}
+                                  </div>
+                                </span>
+                                <span className="badge accent">Add here</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div
+                          className="stack"
+                          style={{
+                            gap: 8,
+                            paddingTop: 8,
+                            borderTop: "1px solid var(--line)",
+                          }}
+                        >
+                          <small className="muted" style={{ fontWeight: 600 }}>
+                            Or create a separate customer account:
+                          </small>
+                          <div className="form-grid">
+                            <label className="field">
+                              New customer name
+                              <input
+                                value={dupSalePrompt.newName}
+                                onChange={(e) =>
+                                  setDupSalePrompt((d) =>
+                                    d ? { ...d, newName: e.target.value } : d,
+                                  )
+                                }
+                              />
+                            </label>
+                            <label className="field">
+                              New unique ID
+                              <input
+                                value={dupSalePrompt.newCode}
+                                onChange={(e) =>
+                                  setDupSalePrompt((d) =>
+                                    d
+                                      ? { ...d, newCode: e.target.value.toUpperCase() }
+                                      : d,
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+                          <div className="strip">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                setErr("");
+                                try {
+                                  const paidMinor =
+                                    txKind === "Order" || paymentMode === "Credit"
+                                      ? 0
+                                      : paymentMode === "Paid"
+                                        ? liveTotalMinor
+                                        : toMinor(paidInput || "0");
+                                  await onSaveSale({
+                                    id: editTx?.id || undefined,
+                                    date,
+                                    type: txKind,
+                                    channel,
+                                    orderRef,
+                                    customerName:
+                                      dupSalePrompt.newName.trim() || customerName.trim(),
+                                    customerPhone: customerPhone.trim() || undefined,
+                                    customerCode:
+                                      dupSalePrompt.newCode.trim() || dupSalePrompt.suggestedCode,
+                                    createNewCustomer: true,
+                                    lines,
+                                    shippingChargedMinor: toMinor(shipping || "0"),
+                                    courierCostMinor: toMinor(courier || "0"),
+                                    commissionMinor: toMinor(commission || "0"),
+                                    packagingCostMinor: toMinor(packing || "0"),
+                                    discountMinor: toMinor(discount || "0"),
+                                    account,
+                                    paidMinor,
+                                    note,
+                                  });
+                                } catch (ex) {
+                                  setErr((ex as Error).message);
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              Create new ({dupSalePrompt.newCode || dupSalePrompt.suggestedCode})
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => setDupSalePrompt(null)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
               </>
             )}
           </div>

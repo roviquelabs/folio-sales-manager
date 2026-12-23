@@ -62,6 +62,7 @@ export type PartyKind =
 
 export type Party = {
   id: string;
+  customerCode?: string;
   name: string;
   kind: PartyKind;
   phone?: string;

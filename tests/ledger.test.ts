@@ -9,12 +9,16 @@ import {
   activeTrashItems,
   addOrUpdateProduct,
   addParty,
+  computeCustomerLedgers,
   computeSummary,
   computeSupplierLedgers,
   createBook,
   deleteParty,
   deleteProduct,
   deleteTransaction,
+  findCustomerMatches,
+  findDuplicateCustomersByName,
+  generateCustomerCode,
   generateSku,
   orderProfitMinor,
   permanentlyDeleteTrash,
@@ -24,6 +28,7 @@ import {
   recordSaleOrOrder,
   restoreFromTrash,
   returnSale,
+  settleCustomerAccount,
   settleSupplierAccount,
   settleTransaction,
   trashDaysLeft,
@@ -669,4 +674,104 @@ test("universal PDF invoice renders business name without logo and leaves empty 
   assert.ok(rawPdf.includes("AURORA CRAFTS"));
   assert.ok(!rawPdf.includes("Kashif Khatri"));
   assert.ok(!rawPdf.includes("Odour Elixirs"));
+});
+
+test("customer accounts assign unique IDs, search by name/phone/ID, handle duplicate names, and track paid vs due", () => {
+  let book = createBook({ name: "Odour Elixirs", currency: "INR" });
+  book = addOrUpdateProduct(book, {
+    name: "Oud Mist",
+    sku: "OUD-01",
+    category: "Perfume",
+    unit: "pcs",
+    costMinor: toMinor("150"),
+    priceMinor: toMinor("500"),
+    taxRate: 0,
+    stock: 50,
+    minStock: 2,
+  });
+  const prod = book.products[0];
+
+  // First customer auto-gets CUST-AAR-01
+  book = recordSaleOrOrder(book, {
+    type: "Sale",
+    channel: "WhatsApp",
+    customerName: "Aarav Sharma",
+    customerPhone: "+91 98765-43210",
+    lines: [
+      {
+        productId: prod.id,
+        productName: prod.name,
+        qty: 1,
+        unitPriceMinor: prod.priceMinor,
+        unitCostMinor: prod.costMinor,
+        discountMinor: 0,
+        taxRate: 0,
+      },
+    ],
+    account: "UPI",
+    paidMinor: 0,
+  });
+
+  // Second customer with same name gets distinct CUST-AAR-02 when createNewCustomer is chosen
+  assert.equal(findDuplicateCustomersByName(book, "aarav sharma").length, 1);
+  assert.equal(generateCustomerCode("Aarav Sharma", book.parties), "CUST-AAR-02");
+  book = recordSaleOrOrder(book, {
+    type: "Sale",
+    channel: "In store",
+    customerName: "Aarav Sharma",
+    customerPhone: "9111222333",
+    createNewCustomer: true,
+    lines: [
+      {
+        productId: prod.id,
+        productName: prod.name,
+        qty: 2,
+        unitPriceMinor: prod.priceMinor,
+        unitCostMinor: prod.costMinor,
+        discountMinor: 0,
+        taxRate: 0,
+      },
+    ],
+    account: "Cash",
+  });
+
+  assert.equal(book.parties.length, 2);
+  assert.equal(findDuplicateCustomersByName(book, "Aarav Sharma").length, 2);
+  assert.deepEqual(
+    book.parties.map((p) => p.customerCode).sort(),
+    ["CUST-AAR-01", "CUST-AAR-02"],
+  );
+
+  // Search by phone digits and by customer ID
+  const byPhone = findCustomerMatches(book, "9876543210");
+  assert.equal(byPhone.length, 1);
+  assert.equal(byPhone[0].customerCode, "CUST-AAR-01");
+
+  const byId = findCustomerMatches(book, "CUST-AAR-02");
+  assert.equal(byId.length, 1);
+  assert.equal(byId[0].phone, "9111222333");
+
+  // Reject colliding manual Customer ID
+  assert.throws(
+    () =>
+      addParty(book, {
+        name: "Another Buyer",
+        kind: "Customer",
+        customerCode: "CUST-AAR-01",
+      }),
+    /already in use/,
+  );
+
+  // Customer ledgers track Paid vs Due and settle cleanly
+  let ledgers = computeCustomerLedgers(book);
+  const cust1 = ledgers.find((c) => c.customerCode === "CUST-AAR-01")!;
+  const cust2 = ledgers.find((c) => c.customerCode === "CUST-AAR-02")!;
+  assert.equal(cust1.balanceDueMinor, toMinor("500"));
+  assert.equal(cust2.balanceDueMinor, 0);
+  assert.equal(cust2.paidMinor, toMinor("1000"));
+
+  book = settleCustomerAccount(book, cust1.key, toMinor("500"), "UPI", "Settled via GPay");
+  ledgers = computeCustomerLedgers(book);
+  assert.equal(ledgers.find((c) => c.customerCode === "CUST-AAR-01")!.balanceDueMinor, 0);
+  assert.equal(ledgers.find((c) => c.customerCode === "CUST-AAR-01")!.paidMinor, toMinor("500"));
 });

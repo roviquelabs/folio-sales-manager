@@ -22,6 +22,14 @@ export function isSupplierKind(kind: PartyKind): boolean {
   );
 }
 
+export function isCustomerKind(kind: PartyKind): boolean {
+  return kind === "Customer" || kind === "Both";
+}
+
+function digitsOnly(v?: string): string {
+  return String(v || "").replace(/\D+/g, "");
+}
+
 export function createBook(input: {
   name: string;
   businessType?: string;
@@ -150,6 +158,69 @@ export function generateSku(
     candidate = `${stem}-${String(seq).padStart(2, "0")}`;
   }
   return candidate;
+}
+
+export function generateCustomerCode(
+  name: string,
+  existingParties: Party[] = [],
+  excludeId?: string,
+): string {
+  const tokens = tokenizeWords(name.trim());
+  const head = tokens[0] ? formatToken(tokens[0]) : "CUS";
+  const stem = `CUST-${head}`;
+  const used = new Set(
+    existingParties
+      .filter((p) => p.id !== excludeId)
+      .map((p) => (p.customerCode || "").trim().toUpperCase())
+      .filter(Boolean),
+  );
+  let seq = 1;
+  let candidate = `${stem}-${String(seq).padStart(2, "0")}`;
+  while (used.has(candidate)) {
+    seq += 1;
+    candidate = `${stem}-${String(seq).padStart(2, "0")}`;
+  }
+  return candidate;
+}
+
+export function getPartyCustomerCode(party: Party): string {
+  if (party.customerCode?.trim()) return party.customerCode.trim().toUpperCase();
+  const tokens = tokenizeWords(party.name);
+  const head = tokens[0] ? formatToken(tokens[0]) : "CUS";
+  const suffix = party.id.replace(/[^a-zA-Z0-9]/g, "").slice(-4).toUpperCase() || "01";
+  return `CUST-${head}-${suffix}`;
+}
+
+export function findDuplicateCustomersByName(
+  book: LedgerBook,
+  name: string,
+  excludeId?: string,
+): Party[] {
+  const clean = name.trim().toLowerCase();
+  if (!clean) return [];
+  return book.parties.filter(
+    (p) =>
+      isCustomerKind(p.kind) &&
+      p.id !== excludeId &&
+      p.name.trim().toLowerCase() === clean,
+  );
+}
+
+export function findCustomerMatches(book: LedgerBook, query: string): Party[] {
+  const q = query.trim().toLowerCase();
+  const customers = book.parties.filter((p) => isCustomerKind(p.kind));
+  if (!q) return customers;
+  const qDigits = digitsOnly(q);
+  return customers.filter((p) => {
+    const code = getPartyCustomerCode(p).toLowerCase();
+    if (p.name.toLowerCase().includes(q) || code.includes(q)) return true;
+    if (p.phone) {
+      if (p.phone.toLowerCase().includes(q)) return true;
+      const pDigits = digitsOnly(p.phone);
+      if (qDigits.length >= 2 && pDigits.includes(qDigits)) return true;
+    }
+    return false;
+  });
 }
 
 export function addOrUpdateProduct(
@@ -419,12 +490,36 @@ export function addParty(
 ): LedgerBook {
   const name = input.name.trim();
   if (!name) throw Error("Party name is required");
+  const rawCode = input.customerCode?.trim().toUpperCase() || "";
+  const customerCode = isCustomerKind(input.kind)
+    ? rawCode || generateCustomerCode(name, book.parties)
+    : rawCode || undefined;
+  if (
+    customerCode &&
+    book.parties.some(
+      (p) => (p.customerCode || "").trim().toUpperCase() === customerCode,
+    )
+  ) {
+    throw Error(`Customer ID "${customerCode}" is already in use`);
+  }
   const now = new Date().toISOString();
   return {
     ...book,
     rev: book.rev + 1,
     updatedAt: now,
-    parties: [{ ...input, id: newId("party"), name, updatedAt: now }, ...book.parties],
+    parties: [
+      {
+        ...input,
+        id: newId("party"),
+        name,
+        customerCode,
+        phone: input.phone?.trim() || undefined,
+        email: input.email?.trim() || undefined,
+        address: input.address?.trim() || undefined,
+        updatedAt: now,
+      },
+      ...book.parties,
+    ],
   };
 }
 
@@ -434,8 +529,22 @@ export function updateParty(
 ): LedgerBook {
   const name = input.name.trim();
   if (!name) throw Error("Name is required");
-  const exists = book.parties.some((p) => p.id === input.id);
-  if (!exists) throw Error("Party not found");
+  const existing = book.parties.find((p) => p.id === input.id);
+  if (!existing) throw Error("Party not found");
+  const rawCode = input.customerCode?.trim().toUpperCase() || "";
+  const customerCode = isCustomerKind(input.kind)
+    ? rawCode || existing.customerCode || generateCustomerCode(name, book.parties, input.id)
+    : rawCode || undefined;
+  if (
+    customerCode &&
+    book.parties.some(
+      (p) =>
+        p.id !== input.id &&
+        (p.customerCode || "").trim().toUpperCase() === customerCode,
+    )
+  ) {
+    throw Error(`Customer ID "${customerCode}" is already in use`);
+  }
   const now = new Date().toISOString();
   return {
     ...book,
@@ -446,6 +555,7 @@ export function updateParty(
         ? {
             ...input,
             name,
+            customerCode,
             phone: input.phone?.trim() || undefined,
             email: input.email?.trim() || undefined,
             address: input.address?.trim() || undefined,
@@ -501,6 +611,8 @@ export function recordSaleOrOrder(
     partyId?: string;
     customerName?: string;
     customerPhone?: string;
+    customerCode?: string;
+    createNewCustomer?: boolean;
     lines: OrderLine[];
     shippingChargedMinor?: number;
     courierCostMinor?: number;
@@ -572,24 +684,75 @@ export function recordSaleOrOrder(
 
   const cleanCustomer = input.customerName?.trim();
   const cleanPhone = input.customerPhone?.trim();
-  if (!resolvedPartyId && cleanCustomer) {
-    const existing = book.parties.find(
-      (p) => p.name.toLowerCase() === cleanCustomer.toLowerCase(),
-    );
+  const requestedCode = input.customerCode?.trim().toUpperCase() || "";
+
+  if (existingById) {
+    const needsCode = isCustomerKind(existingById.kind) && !existingById.customerCode;
+    const needsPhone = Boolean(cleanPhone && !existingById.phone);
+    if (needsCode || needsPhone) {
+      const code = needsCode
+        ? generateCustomerCode(existingById.name, book.parties, existingById.id)
+        : existingById.customerCode;
+      nextParties = book.parties.map((p) =>
+        p.id === existingById.id
+          ? {
+              ...p,
+              customerCode: code,
+              phone: p.phone || cleanPhone || undefined,
+              updatedAt: now,
+            }
+          : p,
+      );
+    }
+  } else if (!resolvedPartyId && cleanCustomer) {
+    const cleanPhoneDigits = digitsOnly(cleanPhone);
+    const existing = input.createNewCustomer
+      ? undefined
+      : (cleanPhoneDigits.length >= 6
+          ? book.parties.find(
+              (p) =>
+                isCustomerKind(p.kind) &&
+                p.name.toLowerCase() === cleanCustomer.toLowerCase() &&
+                digitsOnly(p.phone) === cleanPhoneDigits,
+            )
+          : undefined) ||
+        book.parties.find(
+          (p) => p.name.toLowerCase() === cleanCustomer.toLowerCase(),
+        );
     if (existing) {
       resolvedPartyId = existing.id;
       resolvedPartyName = existing.name;
-      if (cleanPhone && !existing.phone) {
+      const needsCode = isCustomerKind(existing.kind) && !existing.customerCode;
+      const needsPhone = Boolean(cleanPhone && !existing.phone);
+      if (needsCode || needsPhone) {
+        const code = needsCode
+          ? generateCustomerCode(existing.name, book.parties, existing.id)
+          : existing.customerCode;
         nextParties = book.parties.map((p) =>
           p.id === existing.id
-            ? { ...p, phone: cleanPhone, updatedAt: now }
+            ? {
+                ...p,
+                customerCode: code,
+                phone: p.phone || cleanPhone || undefined,
+                updatedAt: now,
+              }
             : p,
         );
       }
       resolvedPartyPhone = cleanPhone || existing.phone;
     } else {
+      const customerCode =
+        requestedCode || generateCustomerCode(cleanCustomer, book.parties);
+      if (
+        book.parties.some(
+          (p) => (p.customerCode || "").trim().toUpperCase() === customerCode,
+        )
+      ) {
+        throw Error(`Customer ID "${customerCode}" is already in use`);
+      }
       const created: Party = {
         id: newId("party"),
+        customerCode,
         name: cleanCustomer,
         kind: "Customer",
         phone: cleanPhone || undefined,
@@ -1362,6 +1525,183 @@ export function settleSupplierAccount(
     account,
     note: note?.trim() || `Supplier payment (${settledBills.join(", ")})`,
     refTxId: primaryBill.id,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  return {
+    ...book,
+    rev: book.rev + 1,
+    updatedAt: now,
+    transactions: [payment, ...nextTx],
+  };
+}
+
+export type CustomerLedger = {
+  key: string;
+  partyId?: string;
+  customerCode: string;
+  name: string;
+  kind: PartyKind;
+  phone?: string;
+  email?: string;
+  address?: string;
+  totalBilledMinor: number;
+  paidMinor: number;
+  balanceDueMinor: number;
+  orderCount: number;
+  lastOrderDate?: string;
+  orders: Transaction[];
+  payments: Transaction[];
+};
+
+export function computeCustomerLedgers(book: LedgerBook): CustomerLedger[] {
+  const map = new Map<string, CustomerLedger>();
+
+  for (const p of book.parties) {
+    if (!isCustomerKind(p.kind)) continue;
+    map.set(p.id, {
+      key: p.id,
+      partyId: p.id,
+      customerCode: getPartyCustomerCode(p),
+      name: p.name,
+      kind: p.kind,
+      phone: p.phone,
+      email: p.email,
+      address: p.address,
+      totalBilledMinor: 0,
+      paidMinor: 0,
+      balanceDueMinor: 0,
+      orderCount: 0,
+      orders: [],
+      payments: [],
+    });
+  }
+
+  const saleTxIds = new Map<string, string>();
+  for (const t of book.transactions) {
+    if (t.type !== "Sale" && t.type !== "Order") continue;
+    const key = t.partyId && map.has(t.partyId) ? t.partyId : t.partyId || "";
+    if (!key) continue; // Walk-in sales without customer account stay in general sales list
+    saleTxIds.set(t.id, key);
+    let entry = map.get(key);
+    if (!entry) {
+      const party = book.parties.find((p) => p.id === key);
+      entry = {
+        key,
+        partyId: party?.id || t.partyId,
+        customerCode: party ? getPartyCustomerCode(party) : `CUST-${key.slice(-4).toUpperCase()}`,
+        name: party?.name || t.partyName || "Customer",
+        kind: party?.kind || "Customer",
+        phone: party?.phone || t.partyPhone,
+        email: party?.email,
+        address: party?.address,
+        totalBilledMinor: 0,
+        paidMinor: 0,
+        balanceDueMinor: 0,
+        orderCount: 0,
+        orders: [],
+        payments: [],
+      };
+      map.set(key, entry);
+    }
+    entry.orders.push(t);
+    entry.orderCount += 1;
+    if (!entry.lastOrderDate || t.date > entry.lastOrderDate) {
+      entry.lastOrderDate = t.date;
+    }
+    if (t.type === "Sale" && t.status !== "Returned") {
+      entry.totalBilledMinor += t.totalMinor;
+      entry.paidMinor += t.paidMinor;
+      entry.balanceDueMinor += Math.max(0, t.totalMinor - t.paidMinor);
+    }
+  }
+
+  for (const t of book.transactions) {
+    if (t.type !== "Payment") continue;
+    const refKey = t.refTxId ? saleTxIds.get(t.refTxId) : undefined;
+    if (refKey && map.has(refKey)) {
+      map.get(refKey)!.payments.push(t);
+    }
+  }
+
+  return [...map.values()].sort(
+    (a, b) =>
+      b.balanceDueMinor - a.balanceDueMinor ||
+      (b.lastOrderDate || "").localeCompare(a.lastOrderDate || "") ||
+      b.totalBilledMinor - a.totalBilledMinor ||
+      a.name.localeCompare(b.name),
+  );
+}
+
+export function settleCustomerAccount(
+  book: LedgerBook,
+  customerKey: string,
+  amountMinor: number,
+  account: Wallet,
+  note?: string,
+): LedgerBook {
+  const unpaid = book.transactions
+    .filter(
+      (t) =>
+        t.type === "Sale" &&
+        t.status !== "Returned" &&
+        t.partyId === customerKey &&
+        t.totalMinor > t.paidMinor,
+    )
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+
+  const totalDue = unpaid.reduce((s, t) => s + (t.totalMinor - t.paidMinor), 0);
+  if (!unpaid.length || totalDue <= 0) {
+    throw Error("No pending balance for this customer");
+  }
+  if (amountMinor <= 0 || amountMinor > totalDue) {
+    throw Error("Invalid payment amount");
+  }
+
+  let remaining = amountMinor;
+  const now = new Date().toISOString();
+  const settledInvoices: string[] = [];
+  const nextTx = book.transactions.map((t) => {
+    const idx = unpaid.findIndex((u) => u.id === t.id);
+    if (idx < 0 || remaining <= 0) return t;
+    const due = t.totalMinor - t.paidMinor;
+    const apply = Math.min(due, remaining);
+    remaining -= apply;
+    settledInvoices.push(t.number);
+    const paidMinor = t.paidMinor + apply;
+    return {
+      ...t,
+      paidMinor,
+      status: paidMinor >= t.totalMinor ? ("Paid" as const) : ("Partial" as const),
+      updatedAt: now,
+    };
+  });
+
+  const primarySale = unpaid[0];
+  const payment: Transaction = {
+    id: newId("tx"),
+    number: nextNumber(book, "PAY"),
+    date: todayISO(),
+    type: "Payment",
+    status: "Paid",
+    partyId: primarySale.partyId,
+    partyName: primarySale.partyName,
+    partyPhone: primarySale.partyPhone,
+    lines: [],
+    shippingChargedMinor: 0,
+    courierCostMinor: 0,
+    commissionMinor: 0,
+    packagingCostMinor: 0,
+    discountMinor: 0,
+    taxMinor: 0,
+    subtotalMinor: amountMinor,
+    totalMinor: amountMinor,
+    paidMinor: amountMinor,
+    cogsMinor: 0,
+    account,
+    note: note?.trim() || `Customer payment (${settledInvoices.join(", ")})`,
+    refTxId: primarySale.id,
     createdAt: now,
     updatedAt: now,
   };

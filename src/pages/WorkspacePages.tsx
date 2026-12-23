@@ -1,7 +1,9 @@
-import { memo, useDeferredValue, useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
+  CheckCircle2,
   Cloud,
   Copy,
   CreditCard,
@@ -20,6 +22,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
 } from "lucide-react";
 import { isAdminEmail } from "../core/appMeta.ts";
 import {
@@ -36,14 +39,23 @@ import {
   type PinLength,
   type PinRecord,
 } from "../core/pin.ts";
-import { formatMoney, todayISO } from "../core/money.ts";
-import { orderProfitMinor, productDisplayName, type computeSummary } from "../core/ledger.ts";
+import { formatMoney, todayISO, toMinor } from "../core/money.ts";
+import {
+  computeCustomerLedgers,
+  getPartyCustomerCode,
+  isCustomerKind,
+  orderProfitMinor,
+  productDisplayName,
+  type CustomerLedger,
+  type computeSummary,
+} from "../core/ledger.ts";
 import {
   WALLETS,
   type LedgerBook,
   type Party,
   type Product,
   type Transaction,
+  type Wallet,
 } from "../core/types.ts";
 import { decodeCompact, encodeCompact } from "../storage/compact.ts";
 import { googleConfigured, type DriveSession } from "../storage/drive.ts";
@@ -282,17 +294,87 @@ export const SalesPage = memo(function SalesPage({
   onOpenTrash,
   onSelectTx,
   onDeleteTx,
+  onEditParty,
+  onDeleteParty,
+  onSettleCustomer,
 }: {
   book: LedgerBook;
   rows: Transaction[];
   trashCount: number;
-  onOpenComposer: (mode: ComposerMode) => void;
+  onOpenComposer: (mode: ComposerMode, defaultPartyId?: string) => void;
   onOpenTrash: () => void;
   onSelectTx: (tx: Transaction) => void;
   onDeleteTx: (txId: string) => Promise<void>;
+  onEditParty?: (party: Party) => void;
+  onDeleteParty?: (partyId: string) => Promise<void>;
+  onSettleCustomer?: (
+    customerKey: string,
+    amountMinor: number,
+    account: Wallet,
+    note?: string,
+  ) => Promise<void>;
 }) {
+  const ccy = book.profile.currency;
+  const [view, setView] = useState<"Sales" | "Customers">("Sales");
   const [channel, setChannel] = useState("All");
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [custQuery, setCustQuery] = useState("");
+  const deferredCustQuery = useDeferredValue(custQuery);
+  const [selectedCustomerKey, setSelectedCustomerKey] = useState("");
+  const [confirmDeleteCust, setConfirmDeleteCust] = useState(false);
+
+  // Quick customer payment settlement bar state
+  const [paying, setPaying] = useState(false);
+  const [payAmount, setPayAmount] = useState("");
+  const [payWallet, setPayWallet] = useState<Wallet>("UPI");
+  const [payNote, setPayNote] = useState("");
+  const [payErr, setPayErr] = useState("");
+  const [payBusy, setPayBusy] = useState(false);
+
+  useEffect(() => {
+    setSelectedCustomerKey("");
+    setPaying(false);
+    setCustQuery("");
+    setConfirmDeleteCust(false);
+  }, [book.id]);
+
+  const customerLedgers = useMemo(() => computeCustomerLedgers(book), [book]);
+
+  const totalDueMinor = useMemo(
+    () => customerLedgers.reduce((s, c) => s + c.balanceDueMinor, 0),
+    [customerLedgers],
+  );
+
+  const visibleCustomers = useMemo(() => {
+    const q = deferredCustQuery.trim().toLowerCase();
+    if (!q) return customerLedgers;
+    const qDigits = q.replace(/\D+/g, "");
+    return customerLedgers.filter((c) => {
+      if (
+        `${c.name} ${c.customerCode} ${c.phone || ""}`.toLowerCase().includes(q)
+      ) {
+        return true;
+      }
+      if (qDigits.length >= 2 && c.phone) {
+        return c.phone.replace(/\D+/g, "").includes(qDigits);
+      }
+      return false;
+    });
+  }, [customerLedgers, deferredCustQuery]);
+
+  const activeCustomer: CustomerLedger | undefined = useMemo(
+    () => customerLedgers.find((c) => c.key === selectedCustomerKey),
+    [customerLedgers, selectedCustomerKey],
+  );
+
+  const activeParty = useMemo(
+    () =>
+      activeCustomer?.partyId
+        ? book.parties.find((p) => p.id === activeCustomer.partyId)
+        : undefined,
+    [book.parties, activeCustomer?.partyId],
+  );
+
   const salesRows = useMemo(
     () =>
       rows.filter((t) => {
@@ -304,26 +386,313 @@ export const SalesPage = memo(function SalesPage({
   );
   const visibleSales = salesRows.slice(0, limit);
 
-  return (
-    <div className="stack" style={{ gap: 16 }}>
-      <div className="between" style={{ flexWrap: "wrap" }}>
-        <div className="strip">
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => onOpenComposer("Sale")}
-          >
-            <Plus size={14} />
-            New sale
-          </button>
+  if (view === "Customers" && activeCustomer) {
+    return (
+      <div className="stack" style={{ gap: 16 }}>
+        <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => onOpenComposer("Order")}
+            onClick={() => {
+              setSelectedCustomerKey("");
+              setPaying(false);
+              setConfirmDeleteCust(false);
+            }}
           >
-            <Plus size={14} />
-            New order
+            <ArrowLeft size={14} />
+            All customers
           </button>
+
+          <div className="strip">
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => onOpenComposer("Sale", activeCustomer.partyId)}
+            >
+              <Plus size={14} />
+              New sale for {activeCustomer.name}
+            </button>
+            {activeCustomer.balanceDueMinor > 0 && onSettleCustomer && (
+              <button
+                type="button"
+                className="btn btn-sm btn-accent"
+                onClick={() => {
+                  setPayAmount((activeCustomer.balanceDueMinor / 100).toFixed(2));
+                  setPayErr("");
+                  setPaying((v) => !v);
+                }}
+              >
+                <CheckCircle2 size={14} />
+                Record payment
+              </button>
+            )}
+          </div>
+        </div>
+
+        <section className="surface stack">
+          <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span
+                className="row-icon"
+                style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+              >
+                <Users size={18} />
+              </span>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h2 style={{ margin: 0, fontSize: 19 }}>{activeCustomer.name}</h2>
+                  <span className="badge accent">{activeCustomer.customerCode}</span>
+                </div>
+                <small className="muted">
+                  {[activeCustomer.phone, activeCustomer.email, activeCustomer.address]
+                    .filter(Boolean)
+                    .join(" · ") || "Customer account"}
+                </small>
+              </div>
+            </div>
+
+            <div className="strip">
+              {activeCustomer.balanceDueMinor > 0 ? (
+                <span className="badge warn">
+                  Due {formatMoney(activeCustomer.balanceDueMinor, ccy)}
+                </span>
+              ) : activeCustomer.totalBilledMinor > 0 ? (
+                <span className="badge good">Paid · Settled</span>
+              ) : (
+                <span className="badge">No sales yet</span>
+              )}
+              {activeParty && onEditParty && (
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost"
+                  aria-label={`Edit ${activeParty.name}`}
+                  title="Edit customer"
+                  onClick={() => onEditParty(activeParty)}
+                >
+                  <Pencil size={15} />
+                </button>
+              )}
+              {activeParty &&
+                onDeleteParty &&
+                (confirmDeleteCust ? (
+                  <div className="strip">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={async () => {
+                        await onDeleteParty(activeParty.id);
+                        setSelectedCustomerKey("");
+                        setConfirmDeleteCust(false);
+                      }}
+                    >
+                      Remove
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setConfirmDeleteCust(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost"
+                    aria-label={`Delete ${activeParty.name}`}
+                    title="Move to Trash"
+                    onClick={() => setConfirmDeleteCust(true)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                ))}
+            </div>
+          </div>
+
+          <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}>
+            <div className="kpi-tile" style={{ padding: 14 }}>
+              <small className="muted">Total sales ({activeCustomer.orderCount})</small>
+              <strong style={{ fontSize: 18 }}>
+                {formatMoney(activeCustomer.totalBilledMinor, ccy)}
+              </strong>
+            </div>
+            <div className="kpi-tile" style={{ padding: 14 }}>
+              <small className="muted">Paid</small>
+              <strong style={{ fontSize: 18, color: "var(--green)" }}>
+                {formatMoney(activeCustomer.paidMinor, ccy)}
+              </strong>
+            </div>
+            <div className="kpi-tile" style={{ padding: 14 }}>
+              <small className="muted">Balance due</small>
+              <strong
+                style={{
+                  fontSize: 18,
+                  color:
+                    activeCustomer.balanceDueMinor > 0
+                      ? "var(--amber)"
+                      : "var(--ink)",
+                }}
+              >
+                {formatMoney(activeCustomer.balanceDueMinor, ccy)}
+              </strong>
+            </div>
+          </div>
+
+          {paying && onSettleCustomer && (
+            <form
+              className="surface stack"
+              style={{ padding: 14, borderRadius: 16, background: "var(--subtle)" }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setPayBusy(true);
+                setPayErr("");
+                try {
+                  await onSettleCustomer(
+                    activeCustomer.key,
+                    toMinor(payAmount),
+                    payWallet,
+                    payNote,
+                  );
+                  setPaying(false);
+                  setPayNote("");
+                } catch (err) {
+                  setPayErr((err as Error).message);
+                } finally {
+                  setPayBusy(false);
+                }
+              }}
+            >
+              <strong style={{ fontSize: 13 }}>
+                Record payment from {activeCustomer.name}
+              </strong>
+              <div className="form-grid">
+                <label className="field">
+                  Amount ({ccy})
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={(activeCustomer.balanceDueMinor / 100).toFixed(2)}
+                    required
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Received into
+                  <select
+                    value={payWallet}
+                    onChange={(e) => setPayWallet(e.target.value as Wallet)}
+                  >
+                    {WALLETS.map((w) => (
+                      <option key={w}>{w}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field full">
+                  Note (optional)
+                  <input
+                    value={payNote}
+                    onChange={(e) => setPayNote(e.target.value)}
+                    placeholder="UPI ref, cash receipt..."
+                  />
+                </label>
+              </div>
+              {payErr && (
+                <p className="alert-banner" style={{ margin: 0 }}>
+                  {payErr}
+                </p>
+              )}
+              <div className="strip">
+                <button type="submit" className="btn btn-sm btn-primary" disabled={payBusy}>
+                  Save payment
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setPaying(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+
+        <section className="surface stack">
+          <div className="between">
+            <h3 style={{ margin: 0, fontSize: 16 }}>
+              Sales &amp; Orders · {activeCustomer.orders.length}
+            </h3>
+          </div>
+          {activeCustomer.orders.length ? (
+            <div className="row-list">
+              {activeCustomer.orders.map((tx) => (
+                <SwipeToDelete
+                  key={tx.id}
+                  label={tx.number}
+                  onDelete={() => onDeleteTx(tx.id)}
+                >
+                  <TxRow tx={tx} currency={ccy} onSelect={onSelectTx} />
+                </SwipeToDelete>
+              ))}
+            </div>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              No sales recorded yet for {activeCustomer.name}. Tap "+ New sale" above to add one.
+            </p>
+          )}
+        </section>
+
+        {activeCustomer.payments.length > 0 && (
+          <section className="surface stack">
+            <h3 style={{ margin: 0, fontSize: 16 }}>
+              Payments Received · {activeCustomer.payments.length}
+            </h3>
+            <div className="row-list">
+              {activeCustomer.payments.map((tx) => (
+                <TxRow key={tx.id} tx={tx} currency={ccy} onSelect={onSelectTx} />
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+        <div className="strip">
+          {view === "Sales" ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => onOpenComposer("Sale")}
+              >
+                <Plus size={14} />
+                New sale
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onOpenComposer("Order")}
+              >
+                <Plus size={14} />
+                New order
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => onOpenComposer("Party")}
+            >
+              <Plus size={14} />
+              New customer
+            </button>
+          )}
           {trashCount > 0 && (
             <button
               type="button"
@@ -336,70 +705,200 @@ export const SalesPage = memo(function SalesPage({
           )}
         </div>
 
-        <div style={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
-          <SegmentedControl
-            label="Filter channel"
-            options={[
-              "All",
-              "In store",
-              "Instagram",
-              "WhatsApp",
-              "Amazon",
-              "Meesho",
-            ]}
-            value={channel}
-            onChange={(next) => {
-              setChannel(next);
-              setLimit(PAGE_SIZE);
-            }}
-          />
-        </div>
+        <SegmentedControl
+          label="Sales view"
+          options={["Sales", "Customers"]}
+          value={view}
+          onChange={(next) => setView(next as "Sales" | "Customers")}
+        />
       </div>
 
-      <section className="surface">
-        <div className="between" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>
-            {channel === "All"
-              ? "Sales & channel orders"
-              : `${channel} orders`}
-          </h3>
-          <span className="badge">{salesRows.length}</span>
-        </div>
-        {visibleSales.length ? (
-          <>
-            <div className="row-list">
-              {visibleSales.map((tx) => (
-                <SwipeToDelete
-                  key={tx.id}
-                  label={tx.number}
-                  onDelete={() => onDeleteTx(tx.id)}
-                >
-                  <TxRow
-                    tx={tx}
-                    currency={book.profile.currency}
-                    onSelect={onSelectTx}
-                  />
-                </SwipeToDelete>
-              ))}
+      {view === "Customers" ? (
+        <>
+          <div className="kpi-grid">
+            <div className="kpi-tile" style={{ padding: 15 }}>
+              <small className="muted">Customer accounts</small>
+              <strong style={{ fontSize: 19 }}>{customerLedgers.length}</strong>
             </div>
-            {salesRows.length > limit && (
-              <div style={{ marginTop: 12, textAlign: "center" }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => setLimit((n) => n + PAGE_SIZE)}
-                >
-                  Show more ({salesRows.length - limit} remaining)
-                </button>
+            <div className="kpi-tile" style={{ padding: 15 }}>
+              <small className="muted">Pending receivable</small>
+              <strong
+                style={{
+                  fontSize: 19,
+                  color: totalDueMinor > 0 ? "var(--amber)" : "var(--green)",
+                }}
+              >
+                {totalDueMinor > 0 ? formatMoney(totalDueMinor, ccy) : "All paid"}
+              </strong>
+            </div>
+          </div>
+
+          <section className="surface stack">
+            <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+              <div className="strip">
+                <h3 style={{ margin: 0, fontSize: 16 }}>Customer Accounts</h3>
+                <span className="badge">{visibleCustomers.length}</span>
               </div>
+              <label
+                className="search-pill"
+                style={{ width: "100%", maxWidth: 280, flex: "1 1 200px" }}
+              >
+                <Search size={14} style={{ color: "var(--ink-3)" }} />
+                <input
+                  type="search"
+                  aria-label="Search customers"
+                  placeholder="Search name, phone, or ID…"
+                  value={custQuery}
+                  onChange={(e) => setCustQuery(e.target.value)}
+                />
+              </label>
+            </div>
+
+            {visibleCustomers.length ? (
+              <div className="row-list">
+                {visibleCustomers.map((c) => (
+                  <div
+                    key={c.key}
+                    className="row-item"
+                    style={{ cursor: "default", flexWrap: "wrap", gap: 10 }}
+                  >
+                    <button
+                      type="button"
+                      style={{
+                        flex: "1 1 190px",
+                        minWidth: 0,
+                        border: 0,
+                        background: "transparent",
+                        padding: 0,
+                        textAlign: "left",
+                        color: "inherit",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12,
+                      }}
+                      onClick={() => setSelectedCustomerKey(c.key)}
+                    >
+                      <span className="row-icon">
+                        <Users size={16} />
+                      </span>
+                      <span style={{ minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <strong style={{ fontSize: 14 }}>{c.name}</strong>
+                          <span className="badge" style={{ fontSize: 11 }}>
+                            {c.customerCode}
+                          </span>
+                        </div>
+                        <small className="muted" style={{ fontSize: 12 }}>
+                          {c.phone ? `${c.phone} · ` : ""}
+                          {c.orderCount} {c.orderCount === 1 ? "order" : "orders"}
+                          {c.totalBilledMinor > 0
+                            ? ` · ${formatMoney(c.totalBilledMinor, ccy)}`
+                            : ""}
+                        </small>
+                      </span>
+                    </button>
+
+                    <div className="strip">
+                      {c.balanceDueMinor > 0 ? (
+                        <span className="badge warn">
+                          {formatMoney(c.balanceDueMinor, ccy)} due
+                        </span>
+                      ) : c.totalBilledMinor > 0 ? (
+                        <span className="badge good">Paid</span>
+                      ) : (
+                        <span className="badge">No sales</span>
+                      )}
+                      {c.partyId && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => onOpenComposer("Sale", c.partyId)}
+                        >
+                          <Plus size={13} />
+                          Sale
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="muted" style={{ margin: 0 }}>
+                {customerLedgers.length
+                  ? "No customer matched that name, phone number, or ID."
+                  : "No customer accounts yet. Add a customer or save a sale with a customer name."}
+              </p>
             )}
-          </>
-        ) : (
-          <p className="muted" style={{ margin: 0 }}>
-            No sales or orders in this channel yet.
-          </p>
-        )}
-      </section>
+          </section>
+        </>
+      ) : (
+        <>
+          <div style={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
+            <SegmentedControl
+              label="Filter channel"
+              options={[
+                "All",
+                "In store",
+                "Instagram",
+                "WhatsApp",
+                "Amazon",
+                "Meesho",
+              ]}
+              value={channel}
+              onChange={(next) => {
+                setChannel(next);
+                setLimit(PAGE_SIZE);
+              }}
+            />
+          </div>
+
+          <section className="surface">
+            <div className="between" style={{ marginBottom: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>
+                {channel === "All"
+                  ? "Sales & channel orders"
+                  : `${channel} orders`}
+              </h3>
+              <span className="badge">{salesRows.length}</span>
+            </div>
+            {visibleSales.length ? (
+              <>
+                <div className="row-list">
+                  {visibleSales.map((tx) => (
+                    <SwipeToDelete
+                      key={tx.id}
+                      label={tx.number}
+                      onDelete={() => onDeleteTx(tx.id)}
+                    >
+                      <TxRow
+                        tx={tx}
+                        currency={book.profile.currency}
+                        onSelect={onSelectTx}
+                      />
+                    </SwipeToDelete>
+                  ))}
+                </div>
+                {salesRows.length > limit && (
+                  <div style={{ marginTop: 12, textAlign: "center" }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setLimit((n) => n + PAGE_SIZE)}
+                    >
+                      Show more ({salesRows.length - limit} remaining)
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="muted" style={{ margin: 0 }}>
+                No sales or orders in this channel yet.
+              </p>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 });
@@ -756,7 +1255,14 @@ export const MoneyPage = memo(function MoneyPage({
                     style={{ cursor: "default", flexWrap: "wrap" }}
                   >
                     <span style={{ flex: "1 1 160px", minWidth: 0 }}>
-                      <strong style={{ fontSize: 13.5 }}>{p.name}</strong>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 13.5 }}>{p.name}</strong>
+                        {isCustomerKind(p.kind) && (
+                          <span className="badge" style={{ fontSize: 11 }}>
+                            {getPartyCustomerCode(p)}
+                          </span>
+                        )}
+                      </div>
                       <div className="muted" style={{ fontSize: 12 }}>
                         {p.kind}
                         {p.phone ? ` · ${p.phone}` : ""}

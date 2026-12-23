@@ -47,6 +47,7 @@ import {
   recordSaleOrOrder,
   restoreFromTrash,
   returnSale,
+  settleCustomerAccount,
   settleSupplierAccount,
   settleTransaction,
   updateExpense,
@@ -547,11 +548,13 @@ export function App() {
   const filteredSearch = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     if (!q || !book) return [];
-    return book.transactions.filter((t) =>
-      `${t.number} ${t.partyName || ""} ${t.channel || ""} ${t.orderRef || ""} ${t.category || ""} ${t.note || ""}`
+    const partyById = new Map(book.parties.map((p) => [p.id, p]));
+    return book.transactions.filter((t) => {
+      const party = t.partyId ? partyById.get(t.partyId) : undefined;
+      return `${t.number} ${t.partyName || ""} ${t.partyPhone || ""} ${party?.customerCode || ""} ${party?.phone || ""} ${t.channel || ""} ${t.orderRef || ""} ${t.category || ""} ${t.note || ""}`
         .toLowerCase()
-        .includes(q),
-    );
+        .includes(q);
+    });
   }, [book, deferredQuery]);
 
   const switchTab = useCallback((nextTab: Tab) => {
@@ -1326,6 +1329,22 @@ export function App() {
                     await commitBook(deleteTransaction(book, txId));
                     setToast("Moved to Trash (recoverable for 7 days)");
                   }}
+                  onEditParty={(p) => {
+                    setEditingProduct(undefined);
+                    setEditingTx(undefined);
+                    setEditingParty(p);
+                    setComposer("Party");
+                  }}
+                  onDeleteParty={async (partyId) => {
+                    await commitBook(deleteParty(book, partyId));
+                    setToast("Moved customer to Trash (7 days)");
+                  }}
+                  onSettleCustomer={async (key, amountMinor, account, note) => {
+                    await commitBook(
+                      settleCustomerAccount(book, key, amountMinor, account, note),
+                    );
+                    setToast("Customer payment recorded");
+                  }}
                 />
               ) : tab === "Purchases" ? (
                 <PurchasesPage
@@ -1671,6 +1690,7 @@ export function App() {
               await commitBook(next);
               setComposer(null);
               setEditingTx(undefined);
+              setSupplierPartyId(undefined);
             }}
             onSavePurchase={async (input) => {
               const next = input.id

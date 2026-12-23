@@ -186,11 +186,44 @@ try {
 
   // Edit & Delete a Sale to 7-day Trash and recover it cleanly
   await btn("Sales");
-  await page.locator(".row-item").first().click();
+
+  // Customer accounts: unique Customer ID, phone/ID search, credit settlement, & duplicate name prompt
+  await btn("Customers");
+  await page.getByText("CUST-AAR-01").first().waitFor();
+  await page.getByLabel("Search customers").fill("9876543210");
+  await page.getByText("CUST-AAR-01").first().waitFor();
+  await page.getByLabel("Search customers").fill("");
+  await page.getByRole("button", { name: /Aarav Sharma/ }).first().click();
+  await page.getByText("Paid · Settled").waitFor();
+  await btn("New sale for Aarav Sharma");
+  const custSaleSheet = page.locator('[role="dialog"]');
+  await custSaleSheet.getByRole("button", { name: /Mareva · 8ml/ }).click();
+  await custSaleSheet.getByLabel("Payment").selectOption("Credit");
+  await btn("Save sale");
+  await page.getByText(/Due ₹450.00/).waitFor();
+  await btn("Record payment");
+  await btn("Save payment");
+  await page.getByText("Paid · Settled").waitFor();
+  await btn("All customers");
+
+  // Typing an existing customer name on a new sale asks before creating duplicate vs reusing
+  await page.getByRole("group", { name: "Sales view" }).getByRole("button", { name: "Sales" }).click();
+  await btn("New sale");
+  const dupSheet = page.locator('[role="dialog"]');
+  await dupSheet.getByRole("button", { name: /Mareva · 8ml/ }).click();
+  await dupSheet.getByLabel("Customer name (optional)").fill("Aarav Sharma");
+  await btn("Save sale");
+  await dupSheet.getByText(/Customer "Aarav Sharma" already exists/).waitFor();
+  await dupSheet.getByRole("button", { name: /Create new \(CUST-AAR-02\)/ }).click();
+  await btn("Customers");
+  await page.getByText("CUST-AAR-02").first().waitFor();
+  await page.getByRole("group", { name: "Sales view" }).getByRole("button", { name: "Sales" }).click();
+
+  await page.locator(".row-item", { hasText: "INV-0001" }).first().click();
   await btn("Edit sale");
   await page.locator('[role="dialog"]').getByLabel("Notes").fill("Updated invoice note");
   await btn("Update sale");
-  await page.locator(".row-item").first().click();
+  await page.locator(".row-item", { hasText: "INV-0001" }).first().click();
   await page.getByText(/Updated invoice note/).waitFor();
   await btn("Delete sale");
   await btn("Confirm move to Trash");
@@ -202,7 +235,7 @@ try {
   await page.getByText(/INV-0001 · Aarav Sharma/).first().waitFor();
 
   // Slide-left to reveal Delete on a Sale row, delete to Trash, and restore
-  const swipeBox = await page.locator(".swipe-content").first().boundingBox();
+  const swipeBox = await page.locator(".swipe-content", { hasText: "INV-0001" }).first().boundingBox();
   assert.ok(swipeBox);
   await page.mouse.move(swipeBox.x + swipeBox.width - 40, swipeBox.y + swipeBox.height / 2);
   await page.mouse.down();
