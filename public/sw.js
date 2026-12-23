@@ -1,4 +1,4 @@
-const CACHE = "ledgerly-v5";
+const CACHE = "folio-v1";
 
 self.addEventListener("install", () => {
   self.skipWaiting();

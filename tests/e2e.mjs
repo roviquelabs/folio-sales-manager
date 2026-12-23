@@ -414,7 +414,7 @@ try {
 
   assert.deepEqual(pageErrors, []);
   console.log(
-    "PASS fresh Ledgerly E2E (Apple-minimal UI, animated graph, Instagram order, PDF, dark/mobile, compact .lgz backup)",
+    "PASS fresh Folio - Sales Manager E2E (Apple-minimal UI, shadcn graph, customer accounts, PDF, dark/mobile, compact .lgz backup)",
   );
 } finally {
   await browser.close();

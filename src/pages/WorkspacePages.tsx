@@ -1462,7 +1462,7 @@ export const SettingsPage = memo(function SettingsPage({
         ? "Folio Sales Manager Backup - All - "
         : "Folio Sales Manager Backup - ") +
       todayISO() +
-      (pass ? ".ledgerly" : ".lgz");
+      (pass ? ".folio" : ".lgz");
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     const kb = Math.max(1, Math.round(bytes.byteLength / 1024));
@@ -1660,7 +1660,7 @@ export const SettingsPage = memo(function SettingsPage({
             Restore backup
             <input
               type="file"
-              accept=".lgz,.ledgerly"
+              accept=".lgz,.folio"
               style={{
                 position: "absolute",
                 inset: 0,

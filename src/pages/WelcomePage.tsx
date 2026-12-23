@@ -309,7 +309,7 @@ export function WelcomePage({
                 Restore backup
                 <input
                   type="file"
-                  accept=".lgz,.ledgerly"
+                  accept=".lgz,.folio"
                   style={{
                     position: "absolute",
                     inset: 0,
