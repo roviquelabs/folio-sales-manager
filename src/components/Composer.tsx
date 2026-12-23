@@ -2357,6 +2357,8 @@ export function Composer({
         style={{
           paddingTop: 12,
           borderTop: "1px solid var(--line)",
+          flexWrap: "wrap",
+          gap: 10,
         }}
       >
         <div>

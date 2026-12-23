@@ -1533,6 +1533,8 @@ html.dark .brand-wordmark .logo-light {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 10px 14px;
   border-radius: 13px;
   background: var(--accent-soft);
@@ -1891,21 +1893,35 @@ html.dark .brand-wordmark .logo-light {
 
 @media (min-width: 781px) and (max-width: 1120px) {
   .sidebar {
-    width: 204px;
-    padding: 18px 12px;
+    width: 192px;
+    padding: 16px 10px;
   }
   .topbar {
-    padding: 10px 16px;
+    padding: 10px 14px;
     gap: 8px;
   }
   .book-select {
-    max-width: 150px;
+    max-width: 168px;
+    min-width: 118px;
   }
   .search-pill {
-    min-width: 170px;
+    min-width: 160px;
   }
   .sheet-panel {
     width: min(560px, 92vw);
+  }
+}
+
+@media (min-width: 781px) and (max-width: 960px) {
+  .sync-label-desktop {
+    display: none;
+  }
+  .sync-label-mobile {
+    display: inline;
+  }
+  .topbar-new-btn {
+    padding: 0 11px;
+    font-size: 12.5px;
   }
 }
 
@@ -1917,15 +1933,46 @@ html.dark .brand-wordmark .logo-light {
 }
 
 @media (max-width: 780px) {
+  .btn {
+    min-height: 44px;
+    padding: 0 16px;
+  }
+  .btn-sm {
+    min-height: 38px;
+    padding: 0 13px;
+    font-size: 13px;
+  }
+  .btn-icon {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+  .segmented button {
+    min-height: 34px;
+  }
+  .row-item {
+    min-height: 52px;
+  }
+  .qty-stepper {
+    height: 44px;
+  }
+  .qty-stepper button {
+    width: 38px;
+    height: 38px;
+  }
   .sheet-body input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
   .sheet-body select,
   .sheet-body textarea,
   .welcome-card input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
   .welcome-card select {
+    min-height: 44px;
     font-size: 16px;
   }
   .trial-strip {
     width: 100%;
+    min-height: 38px;
     padding: 6px 12px;
     font-size: 12px;
   }
@@ -1944,8 +1991,8 @@ html.dark .brand-wordmark .logo-light {
     flex-shrink: 0;
   }
   .topbar-logo-compact {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
     border-radius: 9px;
     object-fit: contain;
     display: block;
@@ -1957,7 +2004,7 @@ html.dark .brand-wordmark .logo-light {
     min-width: 0;
     max-width: none;
     flex: 1 1 0;
-    min-height: 34px !important;
+    min-height: 36px !important;
     padding: 4px 10px !important;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1968,20 +2015,31 @@ html.dark .brand-wordmark .logo-light {
     flex-shrink: 0;
     gap: 6px;
   }
+  .topbar-actions .btn-icon {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+  }
+  .sync-badge {
+    min-height: 36px;
+    padding: 0 11px;
+  }
   .search-pill {
     order: 10;
     flex: 1 0 100%;
     max-width: none;
-    min-height: 34px;
+    min-height: 38px;
   }
   .search-pill input {
-    min-height: 32px !important;
+    min-height: 36px !important;
   }
   .desktop-only {
     display: none !important;
   }
   .page-wrap {
-    padding: 12px 14px calc(128px + env(safe-area-inset-bottom));
+    padding: 12px 14px calc(138px + env(safe-area-inset-bottom));
     gap: 12px;
   }
   .page-head {
@@ -2001,14 +2059,14 @@ html.dark .brand-wordmark .logo-light {
   }
   .page-head .field {
     width: auto !important;
-    min-width: 108px;
-    max-width: 140px;
+    min-width: 112px;
+    max-width: 144px;
     gap: 3px;
     font-size: 11px;
     flex-shrink: 0;
   }
   .page-head .field select {
-    min-height: 34px;
+    min-height: 36px;
     padding: 5px 10px;
     font-size: 12.5px;
     border-radius: 11px;
@@ -2017,7 +2075,7 @@ html.dark .brand-wordmark .logo-light {
     gap: 11px;
   }
   .chart-stage {
-    height: 144px;
+    height: 152px;
   }
   .hero-figure {
     font-size: 28px;
@@ -2047,7 +2105,7 @@ html.dark .brand-wordmark .logo-light {
     padding: 14px 16px;
   }
   .sheet-body {
-    padding: 14px 16px calc(24px + env(safe-area-inset-bottom));
+    padding: 14px 16px calc(26px + env(safe-area-inset-bottom));
     gap: 14px;
   }
   .topbar-new-btn {
@@ -2055,11 +2113,12 @@ html.dark .brand-wordmark .logo-light {
   }
   .mobile-fab {
     position: fixed;
-    right: 12px;
-    bottom: calc(74px + env(safe-area-inset-bottom));
+    right: 14px;
+    bottom: calc(80px + env(safe-area-inset-bottom));
     z-index: 38;
-    height: 38px;
-    padding: 0 13px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 16px;
     border-radius: 999px;
     border: 0;
     background: var(--accent);
@@ -2067,12 +2126,12 @@ html.dark .brand-wordmark .logo-light {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    font-size: 12.5px;
+    gap: 7px;
+    font-size: 13.5px;
     font-weight: 600;
     letter-spacing: -0.01em;
     white-space: nowrap;
-    box-shadow: 0 8px 22px rgba(0, 113, 227, 0.34), 0 2px 6px rgba(0, 0, 0, 0.14);
+    box-shadow: 0 10px 26px rgba(0, 113, 227, 0.36), 0 2px 8px rgba(0, 0, 0, 0.16);
     transition: transform 0.18s var(--spring), box-shadow 0.18s ease;
   }
   .mobile-fab:active {
@@ -2113,13 +2172,13 @@ html.dark .brand-wordmark .logo-light {
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-height: 48px;
-    padding: 4px 4px;
+    min-height: 50px;
+    padding: 5px 4px;
     border: 0;
     border-radius: 20px;
     background: transparent;
     color: var(--ink-2);
-    font-size: 10px;
+    font-size: 10.5px;
     font-weight: 600;
     letter-spacing: -0.01em;
     white-space: nowrap;
@@ -2150,7 +2209,7 @@ html.dark .brand-wordmark .logo-light {
     transform: translateY(-1px) scale(1.08);
   }
   .toast {
-    bottom: 84px;
+    bottom: 88px;
     max-width: calc(100vw - 28px);
     text-align: center;
   }
@@ -2170,9 +2229,9 @@ html.dark .brand-wordmark .logo-light {
     display: none;
   }
   .topbar-new-btn {
-    width: 34px;
-    height: 34px;
-    min-height: 34px;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
     padding: 0;
     border-radius: 50%;
   }
@@ -2194,15 +2253,15 @@ html.dark .brand-wordmark .logo-light {
   }
   .page-head .field {
     width: auto !important;
-    min-width: 106px;
-    max-width: 136px;
+    min-width: 108px;
+    max-width: 138px;
   }
   .chart-card {
     padding: 14px;
     gap: 8px;
   }
   .chart-stage {
-    height: 112px;
+    height: 120px;
   }
   .hero-figure {
     font-size: 26px;
@@ -2229,7 +2288,7 @@ html.dark .brand-wordmark .logo-light {
   }
   .segmented button {
     padding: 4px 6px;
-    font-size: 11px;
+    font-size: 11.5px;
     letter-spacing: -0.015em;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2239,8 +2298,8 @@ html.dark .brand-wordmark .logo-light {
     gap: 10px;
   }
   .row-icon {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
     border-radius: 10px;
   }
 }
@@ -2259,34 +2318,35 @@ html.dark .brand-wordmark .logo-light {
     column-gap: 6px;
   }
   .topbar-logo-compact {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
   }
   .book-select {
     flex: 1 1 0;
     min-width: 0;
     max-width: none;
-    min-height: 32px !important;
+    min-height: 36px !important;
     font-size: 12.5px;
   }
   .topbar-actions {
     gap: 5px;
   }
-  .topbar-actions .btn-icon,
-  .topbar-new-btn {
-    width: 32px;
-    height: 32px;
-    min-height: 32px;
+  .topbar-actions .btn-icon {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
   }
   .sync-badge {
-    min-height: 32px;
+    min-height: 36px;
     max-width: none;
-    padding: 0 9px;
+    padding: 0 10px;
     font-size: 11.5px;
     gap: 5px;
   }
   .page-wrap {
-    padding: 10px 12px calc(122px + env(safe-area-inset-bottom));
+    padding: 10px 12px calc(134px + env(safe-area-inset-bottom));
     gap: 11px;
   }
   .kpi-grid {
@@ -2327,11 +2387,12 @@ html.dark .brand-wordmark .logo-light {
     padding: 7px 9px;
   }
   .mobile-fab {
-    right: 10px;
-    height: 36px;
-    padding: 0 12px;
-    font-size: 12px;
-    bottom: calc(70px + env(safe-area-inset-bottom));
+    right: 12px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 13px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
   }
   .mobile-dock {
     left: 8px;
@@ -2339,8 +2400,14 @@ html.dark .brand-wordmark .logo-light {
     padding: 4px;
   }
   .mobile-dock button {
-    font-size: 9.5px;
-    min-height: 46px;
+    font-size: 10px;
+    min-height: 48px;
+  }
+}
+
+@media (max-width: 350px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -2350,12 +2417,13 @@ html.dark .brand-wordmark .logo-light {
     padding: 4px;
   }
   .mobile-dock button {
-    min-height: 42px;
+    min-height: 44px;
   }
   .mobile-fab {
-    bottom: 58px;
-    height: 34px;
-    padding: 0 12px;
+    bottom: 62px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 14px;
   }
   .sheet-panel {
     max-height: 96dvh;
