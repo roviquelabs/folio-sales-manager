@@ -370,7 +370,7 @@ try {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.locator(".trial-strip").getByText(/days left/).waitFor();
   const fabBox = await page.locator(".mobile-fab").boundingBox();
-  assert.ok(fabBox && fabBox.x > 250);
+  assert.ok(fabBox && fabBox.x + fabBox.width > 310 && fabBox.width > 80);
   const dockLabels = await page.locator(".mobile-dock button span").allTextContents();
   assert.deepEqual(dockLabels, ["Home", "Sales", "Purchases", "Stock", "More"]);
   assert.equal(

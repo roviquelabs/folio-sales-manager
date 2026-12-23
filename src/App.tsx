@@ -1480,11 +1480,12 @@ export function App() {
         <button
           type="button"
           className="mobile-fab"
-          aria-label="Quick add sale"
+          aria-label="New sale"
           title="New sale"
           onClick={() => openComposer("Sale")}
         >
-          <Plus size={22} />
+          <Plus size={17} />
+          <span>New sale</span>
         </button>
       )}
 
