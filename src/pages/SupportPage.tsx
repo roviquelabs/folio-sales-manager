@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCopy,
   Download,
   ExternalLink,
@@ -59,6 +61,7 @@ export function SupportPage({
   onCheckUpdates,
   onApplySwUpdate,
   onOpenIosInstall,
+  onOpenTour,
   onToast,
 }: {
   loggedInEmail?: string;
@@ -72,8 +75,10 @@ export function SupportPage({
   onCheckUpdates: () => Promise<void>;
   onApplySwUpdate: () => void;
   onOpenIosInstall?: () => void;
+  onOpenTour?: () => void;
   onToast: (msg: string) => void;
 }) {
+  const [showReportForm, setShowReportForm] = useState(false);
   const [kind, setKind] = useState<ReportKind>("bug");
   const [title, setTitle] = useState("");
   const [severity, setSeverity] = useState<BugSeverity>("Medium");
@@ -227,6 +232,12 @@ export function SupportPage({
               {statusBadge.tone === "warn" && <Download size={12} />}
               {statusBadge.label}
             </span>
+            {onOpenTour && (
+              <button type="button" className="btn btn-sm" onClick={onOpenTour}>
+                <Sparkles size={14} />
+                Walkthrough
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm"
@@ -441,27 +452,71 @@ export function SupportPage({
         </div>
       </section>
 
-      {/* Bug Report & Feature Request */}
-      <section className="surface stack">
-        <div className="between" style={{ flexWrap: "wrap", gap: 12 }}>
-          <div>
-            <h3 style={{ margin: "0 0 4px" }}>Report a Bug or Feedback</h3>
-            <p className="muted" style={{ margin: 0 }}>
-              {loggedInEmail
-                ? `Emails compose directly from your signed-in account (${loggedInEmail}) to ${SUPPORT_EMAIL}.`
-                : `Draft a report from your email app directly to ${SUPPORT_EMAIL}.`}
-            </p>
+      {/* Bug Report & Feature Request (Collapsible Dropdown) */}
+      <section className="surface stack" style={{ padding: 0, overflow: "hidden", gap: 0 }}>
+        <button
+          type="button"
+          className="between"
+          aria-expanded={showReportForm}
+          onClick={() => setShowReportForm((v) => !v)}
+          style={{
+            width: "100%",
+            border: 0,
+            background: "transparent",
+            color: "inherit",
+            padding: "16px 18px",
+            textAlign: "left",
+            cursor: "pointer",
+            gap: 12,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+            <span
+              className="row-icon"
+              style={{ background: "var(--subtle)", color: "var(--ink)" }}
+            >
+              <Mail size={17} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ margin: "0 0 2px", fontSize: 16 }}>
+                Report a Bug or Feedback
+              </h3>
+              <small className="muted" style={{ display: "block", fontSize: 12 }}>
+                {loggedInEmail
+                  ? `Send directly from ${loggedInEmail} to ${SUPPORT_EMAIL}`
+                  : `Send bug reports or feature ideas to ${SUPPORT_EMAIL}`}
+              </small>
+            </div>
           </div>
+          {showReportForm ? (
+            <ChevronUp size={18} style={{ color: "var(--ink-3)", flexShrink: 0 }} />
+          ) : (
+            <ChevronDown size={18} style={{ color: "var(--ink-3)", flexShrink: 0 }} />
+          )}
+        </button>
 
-          <SegmentedControl
-            options={["Report Bug", "Feature Idea"]}
-            value={kind === "bug" ? "Report Bug" : "Feature Idea"}
-            onChange={(v) => setKind(v === "Report Bug" ? "bug" : "feature")}
-            label="Feedback type"
-          />
-        </div>
+        {showReportForm && (
+          <div
+            className="stack"
+            style={{
+              padding: "16px 18px 18px",
+              borderTop: "1px solid var(--line)",
+              gap: 14,
+            }}
+          >
+            <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+              <small className="muted">
+                Choose report type
+              </small>
+              <SegmentedControl
+                options={["Report Bug", "Feature Idea"]}
+                value={kind === "bug" ? "Report Bug" : "Feature Idea"}
+                onChange={(v) => setKind(v === "Report Bug" ? "bug" : "feature")}
+                label="Feedback type"
+              />
+            </div>
 
-        <div className="form-grid">
+            <div className="form-grid">
           {loggedInEmail ? (
             <div className="field full">
               <span>Sending from logged-in email</span>
@@ -644,6 +699,8 @@ export function SupportPage({
             Copy report
           </button>
         </div>
+          </div>
+        )}
       </section>
     </div>
   );

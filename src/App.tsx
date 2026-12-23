@@ -1466,10 +1466,11 @@ export function App() {
                   onCheckUpdates={() => runUpdateCheck(true)}
                   onApplySwUpdate={applySwUpdate}
                   onOpenIosInstall={() => setManualInstallTarget("ios")}
+                  onOpenTour={() => setShowTour(true)}
                   onToast={setToast}
                 />
               ) : (
-                <AboutPage onOpenTour={() => setShowTour(true)} />
+                <AboutPage />
               )}
             </Suspense>
           )}
@@ -1539,7 +1540,7 @@ export function App() {
                   {
                     id: "About" as const,
                     title: i18nValue.t("tab.About"),
-                    sub: "Rovique Labs, Kashif Khatri & version info",
+                    sub: "Rovique Labs, Kashif Khatri & studio profile",
                   },
                 ] as const
               ).map((item) => {

@@ -344,6 +344,7 @@ try {
   assert.equal(await page.getByText("khatrimkashif@gmail.com").count(), 0);
   await btn("Check for updates");
   await page.getByText(/Up to date/).first().waitFor();
+  await page.getByRole("button", { name: /Report a Bug or Feedback/ }).click();
   await page.getByLabel("Bug summary").fill("Test layout check");
   await page.getByLabel("What happened?").fill("Checking bug report compose");
   const popupPromise = page.waitForEvent("popup");
