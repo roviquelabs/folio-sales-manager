@@ -1082,7 +1082,7 @@ export function App() {
           </select>
 
           <label className="search-pill">
-            <Search size={15} style={{ color: "var(--ink-3)" }} />
+            <Search size={17} style={{ color: "var(--ink-3)", flexShrink: 0 }} />
             <input
               ref={searchInputRef}
               type="search"
@@ -1117,7 +1117,7 @@ export function App() {
               aria-label="Toggle theme"
               onClick={() => setDark(!dark)}
             >
-              {dark ? <Sun size={17} /> : <Moon size={17} />}
+              {dark ? <Sun size={19} /> : <Moon size={19} />}
             </button>
             <button
               type="button"
@@ -1126,7 +1126,7 @@ export function App() {
               title="Log out"
               onClick={signOut}
             >
-              <LogOut size={17} />
+              <LogOut size={18} />
             </button>
             <button
               type="button"

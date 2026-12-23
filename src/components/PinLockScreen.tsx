@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Delete, KeyRound, Lock, LogOut, Mail, ShieldCheck } from "lucide-react";
 import {
   maskEmail,
@@ -28,9 +28,26 @@ export function PinLockScreen({
   onSignOut: () => void;
 }) {
   const [digits, setDigits] = useState("");
+  const digitsRef = useRef("");
+  const [pressedKey, setPressedKey] = useState<string | null>(null);
+  const [errorDots, setErrorDots] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [err, setErr] = useState("");
   const [shake, setShake] = useState(false);
   const [busy, setBusy] = useState(false);
+  const timersRef = useRef<number[]>([]);
+
+  const scheduleTimer = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   // Recovery flow
   const [forgotMode, setForgotMode] = useState(false);
@@ -42,51 +59,90 @@ export function PinLockScreen({
 
   const expectedEmail = record.recoveryEmail || accountEmail || "";
 
-  const triggerShake = useCallback((msg: string) => {
-    setErr(msg);
-    setShake(true);
-    setDigits("");
-    setTimeout(() => setShake(false), 420);
-  }, []);
+  const triggerShake = useCallback(
+    (msg: string) => {
+      setErr(msg);
+      setErrorDots(true);
+      setShake(true);
+      scheduleTimer(() => {
+        setShake(false);
+        setErrorDots(false);
+        digitsRef.current = "";
+        setDigits("");
+        setBusy(false);
+      }, 420);
+    },
+    [scheduleTimer],
+  );
 
   const attemptUnlock = useCallback(
     async (candidate: string) => {
       setBusy(true);
       setErr("");
       try {
-        const ok = await verifyPinAgainstRecord(candidate, record);
+        const [ok] = await Promise.all([
+          verifyPinAgainstRecord(candidate, record),
+          new Promise<void>((resolve) => {
+            scheduleTimer(resolve, 120);
+          }),
+        ]);
         if (ok) {
-          onUnlocked();
+          setUnlocking(true);
+          scheduleTimer(() => onUnlocked(), 150);
         } else {
           triggerShake("Incorrect PIN. Please try again.");
         }
-      } finally {
-        setBusy(false);
+      } catch {
+        triggerShake("Could not verify PIN. Please try again.");
       }
     },
-    [record, onUnlocked, triggerShake],
+    [record, onUnlocked, triggerShake, scheduleTimer],
+  );
+
+  const flashKey = useCallback(
+    (key: string) => {
+      setPressedKey(key);
+      scheduleTimer(() => {
+        setPressedKey((curr) => (curr === key ? null : curr));
+      }, 115);
+    },
+    [scheduleTimer],
   );
 
   const pressDigit = useCallback(
     (d: string) => {
-      if (busy || forgotMode) return;
+      if (busy || unlocking || forgotMode) return;
+      if (digitsRef.current.length >= record.length) return;
       setErr("");
-      setDigits((prev) => {
-        if (prev.length >= record.length) return prev;
-        const next = prev + d;
-        if (next.length === record.length) {
-          void attemptUnlock(next);
-        }
-        return next;
-      });
+      setErrorDots(false);
+      flashKey(d);
+      const next = digitsRef.current + d;
+      digitsRef.current = next;
+      setDigits(next);
+      if (next.length === record.length) {
+        void attemptUnlock(next);
+      }
     },
-    [busy, forgotMode, record.length, attemptUnlock],
+    [busy, unlocking, forgotMode, record.length, flashKey, attemptUnlock],
   );
 
   const pressBackspace = useCallback(() => {
-    if (busy || forgotMode) return;
-    setDigits((prev) => prev.slice(0, -1));
-  }, [busy, forgotMode]);
+    if (busy || unlocking || forgotMode) return;
+    if (!digitsRef.current.length) return;
+    flashKey("back");
+    const next = digitsRef.current.slice(0, -1);
+    digitsRef.current = next;
+    setDigits(next);
+  }, [busy, unlocking, forgotMode, flashKey]);
+
+  const pressClear = useCallback(() => {
+    if (busy || unlocking || forgotMode) return;
+    flashKey("clear");
+    digitsRef.current = "";
+    setDigits("");
+    setErr("");
+    setErrorDots(false);
+  }, [busy, unlocking, forgotMode, flashKey]);
 
   useEffect(() => {
     if (forgotMode) return;
@@ -167,7 +223,10 @@ export function PinLockScreen({
 
   return (
     <main className="welcome-stage">
-      <section className="welcome-card" style={{ maxWidth: 400 }}>
+      <section
+        className={`welcome-card pin-lock-card${unlocking ? " is-unlocking" : ""}`}
+        style={{ maxWidth: 400 }}
+      >
         <div className="between" style={{ alignItems: "center", gap: 12 }}>
           <div className="brand-lockup" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
             <BrandWordmark height={34} />
@@ -199,7 +258,7 @@ export function PinLockScreen({
               {Array.from({ length: record.length }, (_, i) => (
                 <span
                   key={i}
-                  className={`pin-dot${i < digits.length ? " filled" : ""}`}
+                  className={`pin-dot${i < digits.length ? " filled" : ""}${errorDots && i < digits.length ? " error" : ""}`}
                 />
               ))}
             </div>
@@ -219,40 +278,65 @@ export function PinLockScreen({
                 <button
                   key={d}
                   type="button"
-                  className="pin-key"
-                  disabled={busy}
-                  onClick={() => pressDigit(d)}
+                  className={`pin-key${pressedKey === d ? " is-pressed" : ""}`}
+                  disabled={busy || unlocking}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    e.preventDefault();
+                    pressDigit(d);
+                  }}
+                  onClick={(e) => {
+                    if (e.detail === 0) pressDigit(d);
+                  }}
                 >
                   {d}
                 </button>
               ))}
               <button
                 type="button"
-                className="pin-key pin-key-util"
-                disabled={busy}
-                onClick={() => {
-                  setDigits("");
-                  setErr("");
+                className={`pin-key pin-key-util${pressedKey === "clear" ? " is-pressed" : ""}`}
+                disabled={busy || unlocking}
+                onPointerDown={(e) => {
+                  if (e.pointerType === "mouse" && e.button !== 0) return;
+                  e.preventDefault();
+                  pressClear();
+                }}
+                onClick={(e) => {
+                  if (e.detail === 0) pressClear();
                 }}
               >
                 Clear
               </button>
               <button
                 type="button"
-                className="pin-key"
-                disabled={busy}
-                onClick={() => pressDigit("0")}
+                className={`pin-key${pressedKey === "0" ? " is-pressed" : ""}`}
+                disabled={busy || unlocking}
+                onPointerDown={(e) => {
+                  if (e.pointerType === "mouse" && e.button !== 0) return;
+                  e.preventDefault();
+                  pressDigit("0");
+                }}
+                onClick={(e) => {
+                  if (e.detail === 0) pressDigit("0");
+                }}
               >
                 0
               </button>
               <button
                 type="button"
-                className="pin-key pin-key-util"
+                className={`pin-key pin-key-util${pressedKey === "back" ? " is-pressed" : ""}`}
                 aria-label="Backspace"
-                disabled={busy}
-                onClick={pressBackspace}
+                disabled={busy || unlocking}
+                onPointerDown={(e) => {
+                  if (e.pointerType === "mouse" && e.button !== 0) return;
+                  e.preventDefault();
+                  pressBackspace();
+                }}
+                onClick={(e) => {
+                  if (e.detail === 0) pressBackspace();
+                }}
               >
-                <Delete size={18} />
+                <Delete size={20} />
               </button>
             </div>
 
