@@ -1519,6 +1519,19 @@ export function App() {
       {showMore && (
         <Sheet title="More" onClose={() => setShowMore(false)}>
           <div className="stack" style={{ gap: 12 }}>
+            <div className="strip">
+              {(["Sale", "Purchase", "Product", "Expense"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`btn btn-sm${m === "Sale" ? " btn-primary" : ""}`}
+                  onClick={() => openComposer(m)}
+                >
+                  <Plus size={13} />
+                  {m}
+                </button>
+              ))}
+            </div>
             <div className="row-list">
               {(
                 [

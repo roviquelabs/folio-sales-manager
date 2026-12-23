@@ -118,10 +118,10 @@ export const TransactionsChart = memo(function TransactionsChart({
           : totals.cashTotalMinor;
 
   const W = 640;
-  const H = 200;
+  const H = 180;
   const PAD_X = 16;
-  const PAD_TOP = 24;
-  const PAD_BOTTOM = 38;
+  const PAD_TOP = 16;
+  const PAD_BOTTOM = 22;
   const plotH = H - PAD_TOP - PAD_BOTTOM;
 
   const coords = useMemo(() => {
@@ -143,7 +143,7 @@ export const TransactionsChart = memo(function TransactionsChart({
 
   const areaD = useMemo(() => {
     if (coords.length > 1) {
-      return `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${H - 6} L ${coords[0].x.toFixed(1)} ${H - 6} Z`;
+      return `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${H - 4} L ${coords[0].x.toFixed(1)} ${H - 4} Z`;
     }
     return "";
   }, [coords, lineD]);
@@ -285,10 +285,10 @@ export const TransactionsChart = memo(function TransactionsChart({
                   style={{
                     left: `${
                       activeCoord.x > W * 0.52
-                        ? Math.max(24, (activeCoord.x / W) * 100 - 22)
-                        : Math.min(76, (activeCoord.x / W) * 100 + 22)
+                        ? Math.max(28, (activeCoord.x / W) * 100 - 20)
+                        : Math.min(72, (activeCoord.x / W) * 100 + 20)
                     }%`,
-                    top: `${Math.min(72, Math.max(24, (activeCoord.y / H) * 100))}%`,
+                    top: `${Math.min(72, Math.max(26, (activeCoord.y / H) * 100))}%`,
                   }}
                 >
                   <div className="chart-tooltip-row">
