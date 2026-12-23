@@ -17,9 +17,23 @@ const CHANNEL_COLORS: Record<Channel, string> = {
   Other: "#8E8E93",
 };
 
+function prevDayISO(iso: string): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 function smoothCurve(pts: { x: number; y: number }[]): string {
   if (!pts.length) return "";
   if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+  if (pts.length === 2) {
+    const [p0, p1] = pts;
+    const dx = p1.x - p0.x;
+    const cp1x = p0.x + dx * 0.48;
+    const cp2x = p1.x - dx * 0.48;
+    return `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} C ${cp1x.toFixed(1)} ${p0.y.toFixed(1)}, ${cp2x.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
   let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
   for (let i = 0; i < pts.length - 1; i++) {
     const p0 = pts[Math.max(0, i - 1)];
@@ -63,7 +77,23 @@ export const TransactionsChart = memo(function TransactionsChart({
   const [metric, setMetric] = useState<(typeof METRICS)[number]>("Net profit");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const visible = useMemo(() => series.slice(-24), [series]);
+  const rawVisible = useMemo(() => series.slice(-24), [series]);
+  // Anchor single-day histories from ₹0 the previous day so the curve rises smoothly instead of drawing a flat line
+  const visible = useMemo(() => {
+    if (rawVisible.length !== 1) return rawVisible;
+    const only = rawVisible[0];
+    return [
+      {
+        date: prevDayISO(only.date),
+        revenueMinor: 0,
+        profitMinor: 0,
+        expensesMinor: 0,
+        cashFlowMinor: 0,
+        txCount: 0,
+      },
+      only,
+    ];
+  }, [rawVisible]);
 
   const pointValue = (p: DayPoint) => {
     switch (metric) {
@@ -109,19 +139,9 @@ export const TransactionsChart = memo(function TransactionsChart({
     }));
   }, [visible, metric, plotH]);
 
-  const lineD = useMemo(() => {
-    if (coords.length === 1) {
-      const y = coords[0].y;
-      return `M ${PAD_X} ${y.toFixed(1)} L ${(W - PAD_X).toFixed(1)} ${y.toFixed(1)}`;
-    }
-    return smoothCurve(coords);
-  }, [coords]);
+  const lineD = useMemo(() => smoothCurve(coords), [coords]);
 
   const areaD = useMemo(() => {
-    if (coords.length === 1) {
-      const y = coords[0].y;
-      return `M ${PAD_X} ${y.toFixed(1)} L ${(W - PAD_X).toFixed(1)} ${y.toFixed(1)} L ${(W - PAD_X).toFixed(1)} ${H - 6} L ${PAD_X} ${H - 6} Z`;
-    }
     if (coords.length > 1) {
       return `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${H - 6} L ${coords[0].x.toFixed(1)} ${H - 6} Z`;
     }
@@ -220,8 +240,8 @@ export const TransactionsChart = memo(function TransactionsChart({
             )}
             <span>
               {active
-                ? `${active.txCount} transaction${active.txCount === 1 ? "" : "s"}`
-                : `Gross profit ${formatMoney(totals.grossProfitMinor, currency)} · ${totals.txCount} entries`}
+                ? `${active.txCount} ${active.txCount === 1 ? "entry" : "entries"}`
+                : `Gross profit ${formatMoney(totals.grossProfitMinor, currency)} · ${totals.txCount} ${totals.txCount === 1 ? "entry" : "entries"}`}
             </span>
           </div>
         </div>
