@@ -56,8 +56,8 @@ const EN = {
   "welcome.sub":
     "Sign in with your Google account once. Every sale, channel order, and expense compresses compactly and syncs directly to your Drive.",
   "welcome.google": "Continue with Google",
-  "welcome.offline": "Use offline",
-  "welcome.resumeOffline": "Open offline books",
+  "welcome.offline": "Guest mode",
+  "welcome.resumeOffline": "Continue as guest",
   "welcome.restore": "Restore backup (.lgz / .ledgerly)",
   "welcome.setupTitle": "Set up your business",
   "action.newSale": "New sale",

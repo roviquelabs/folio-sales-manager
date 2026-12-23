@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Minus, Plus, Trash2 } from "lucide-react";
 import {
   estimateDataUrlKB,
   shrinkImageForStorage,
@@ -345,6 +345,25 @@ export function Composer({
     editTx ? editTx.lines.map((l) => ({ ...l })) : [],
   );
   const [search, setSearch] = useState("");
+  const [showShipping, setShowShipping] = useState(() =>
+    Boolean(
+      editTx?.shippingChargedMinor ||
+        editTx?.courierCostMinor ||
+        editTx?.commissionMinor ||
+        editTx?.packagingCostMinor ||
+        editTx?.discountMinor,
+    ),
+  );
+
+  // Quick inline product popup inside Sale / Order
+  const [quickProdOpen, setQuickProdOpen] = useState(false);
+  const [quickProdName, setQuickProdName] = useState("");
+  const [quickProdVariant, setQuickProdVariant] = useState("");
+  const [quickProdCost, setQuickProdCost] = useState("");
+  const [quickProdPrice, setQuickProdPrice] = useState("");
+  const [quickProdStock, setQuickProdStock] = useState("");
+  const [quickProdErr, setQuickProdErr] = useState("");
+  const [quickProdBusy, setQuickProdBusy] = useState(false);
 
   // Quick inline raw-material / item creator inside Purchase
   const [showQuickItem, setShowQuickItem] = useState(false);
@@ -547,6 +566,11 @@ export function Composer({
         });
       } else {
         const cleanCustName = customerName.trim();
+        if (!partyId && !cleanCustName) {
+          setErr("Customer name is required");
+          setBusy(false);
+          return;
+        }
         if (!partyId && cleanCustName && book) {
           const dupes = findDuplicateCustomersByName(book, cleanCustName);
           if (dupes.length > 0) {
@@ -1376,14 +1400,15 @@ export function Composer({
                     )}
 
                     <label className="field">
-                      Customer name (optional)
+                      Customer name
                       <input
+                        required={!selectedCustomer}
                         value={customerName}
                         onChange={(e) => {
                           setCustomerName(e.target.value);
                           setDupSalePrompt(null);
                         }}
-                        placeholder="Walk-in or new customer name"
+                        placeholder="Enter customer name"
                       />
                     </label>
                     <label className="field">
@@ -1772,7 +1797,7 @@ export function Composer({
 
             <label className="field">
               <input
-                placeholder="Filter products…"
+                placeholder="Search products or type new product name…"
                 aria-label="Add items"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -1791,12 +1816,175 @@ export function Composer({
                   {p.trackStock !== false ? ` (${p.stock})` : ""}
                 </button>
               ))}
-              {!filteredProducts.length && (
+              {mode !== "Purchase" &&
+                (!filteredProducts.length ||
+                  (search.trim().length > 0 &&
+                    !filteredProducts.some(
+                      (p) =>
+                        p.name.toLowerCase() === search.trim().toLowerCase() ||
+                        productDisplayName(p).toLowerCase() ===
+                          search.trim().toLowerCase(),
+                    ))) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-accent"
+                    onClick={() => {
+                      setQuickProdName(search.trim());
+                      setQuickProdVariant("");
+                      setQuickProdCost("");
+                      setQuickProdPrice("");
+                      setQuickProdStock("");
+                      setQuickProdErr("");
+                      setQuickProdOpen(true);
+                    }}
+                  >
+                    <Plus size={14} />
+                    {search.trim()
+                      ? `Add "${search.trim()}" as product`
+                      : "Add new product"}
+                  </button>
+                )}
+              {mode === "Purchase" && !filteredProducts.length && (
                 <span className="muted">
-                  Add products in Stock first.
+                  Use "New raw material / item" above or direct amount.
                 </span>
               )}
             </div>
+
+            {quickProdOpen && mode !== "Purchase" && (
+              <div
+                className="tour-backdrop"
+                style={{ zIndex: 90 }}
+                onMouseDown={(e) => {
+                  if (e.target === e.currentTarget) setQuickProdOpen(false);
+                }}
+              >
+                <div
+                  className="tour-card"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Quick add product"
+                  style={{ maxWidth: 440 }}
+                >
+                  <div className="between">
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: 17 }}>New product</h3>
+                      <small className="muted">
+                        Saved to Stock and added straight to this {txKind.toLowerCase()}
+                      </small>
+                    </div>
+                  </div>
+                  <div className="form-grid">
+                    <label className="field full">
+                      Product name
+                      <input
+                        value={quickProdName}
+                        onChange={(e) => setQuickProdName(e.target.value)}
+                        placeholder="e.g. Mareva"
+                        autoFocus
+                      />
+                    </label>
+                    <label className="field">
+                      Variant (optional)
+                      <input
+                        value={quickProdVariant}
+                        onChange={(e) => setQuickProdVariant(e.target.value)}
+                        placeholder="8ml, 30ml, Large…"
+                      />
+                    </label>
+                    <label className="field">
+                      Current stock (optional)
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={quickProdStock}
+                        onChange={(e) => setQuickProdStock(e.target.value)}
+                        placeholder="Leave blank if untracked"
+                      />
+                    </label>
+                    <label className="field">
+                      Purchase cost ({ccy})
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={quickProdCost}
+                        onChange={(e) => setQuickProdCost(e.target.value)}
+                        placeholder="0.00"
+                      />
+                    </label>
+                    <label className="field">
+                      Selling price ({ccy})
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={quickProdPrice}
+                        onChange={(e) => setQuickProdPrice(e.target.value)}
+                        placeholder="0.00"
+                      />
+                    </label>
+                  </div>
+                  {quickProdErr && (
+                    <p className="alert-banner" style={{ margin: 0 }}>
+                      {quickProdErr}
+                    </p>
+                  )}
+                  <div className="between" style={{ gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setQuickProdOpen(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={quickProdBusy}
+                      onClick={async () => {
+                        if (!quickProdName.trim()) {
+                          setQuickProdErr("Enter a product name");
+                          return;
+                        }
+                        if (!quickProdPrice.trim() || toMinor(quickProdPrice) <= 0) {
+                          setQuickProdErr("Enter selling price");
+                          return;
+                        }
+                        setQuickProdBusy(true);
+                        setQuickProdErr("");
+                        try {
+                          const hasStock = quickProdStock.trim() !== "";
+                          const created = await onSaveProduct({
+                            name: quickProdName.trim(),
+                            variant: quickProdVariant.trim() || undefined,
+                            sku: "",
+                            category: "General",
+                            unit: "pcs",
+                            costMinor: toMinor(quickProdCost || "0"),
+                            priceMinor: toMinor(quickProdPrice),
+                            taxRate: 0,
+                            stock: hasStock ? Number(quickProdStock) || 0 : 0,
+                            minStock: 0,
+                            trackStock: hasStock,
+                          });
+                          if (created) addLine(created);
+                          setSearch("");
+                          setQuickProdOpen(false);
+                        } catch (ex) {
+                          setQuickProdErr((ex as Error).message);
+                        } finally {
+                          setQuickProdBusy(false);
+                        }
+                      }}
+                    >
+                      {quickProdBusy ? "Saving…" : "Save & add to sale"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {lines.map((l, i) => {
@@ -1962,52 +2150,113 @@ export function Composer({
           {mode !== "Purchase" && (
             <div
               className="surface stack"
-              style={{ padding: 14, borderRadius: 16, gap: 10 }}
+              style={{ padding: 0, borderRadius: 16, gap: 0, overflow: "hidden" }}
             >
-              <strong style={{ fontSize: 13 }}>
-                Shipping &amp; channel costs
-              </strong>
-              <div className="form-grid">
-                <label className="field">
-                  Shipping charged buyer
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={shipping}
-                    onChange={(e) => setShipping(e.target.value)}
-                  />
-                </label>
-                <label className="field">
-                  Courier paid
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={courier}
-                    onChange={(e) => setCourier(e.target.value)}
-                  />
-                </label>
-                <label className="field">
-                  Platform commission
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={commission}
-                    onChange={(e) => setCommission(e.target.value)}
-                  />
-                </label>
-                <label className="field">
-                  Packaging cost
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={packing}
-                    onChange={(e) => setPacking(e.target.value)}
-                  />
-                </label>
+              <button
+                type="button"
+                className="between"
+                aria-expanded={showShipping}
+                onClick={() => setShowShipping((v) => !v)}
+                style={{
+                  width: "100%",
+                  border: 0,
+                  background: "transparent",
+                  color: "inherit",
+                  padding: "12px 14px",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  gap: 10,
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <Plus size={15} style={{ color: "var(--accent)" }} />
+                  <strong style={{ fontSize: 13 }}>Shipping &amp; Other cost</strong>
+                  <small className="muted" style={{ fontSize: 11.5 }}>
+                    {(() => {
+                      const extra =
+                        toMinor(shipping || "0") +
+                        toMinor(courier || "0") +
+                        toMinor(commission || "0") +
+                        toMinor(packing || "0") +
+                        toMinor(discount || "0");
+                      return extra > 0 ? "Added" : "Optional";
+                    })()}
+                  </small>
+                </span>
+                {showShipping ? (
+                  <ChevronUp size={16} style={{ color: "var(--ink-3)" }} />
+                ) : (
+                  <ChevronDown size={16} style={{ color: "var(--ink-3)" }} />
+                )}
+              </button>
+
+              {showShipping && (
+                <div
+                  className="form-grid"
+                  style={{
+                    padding: "4px 14px 14px",
+                    borderTop: "1px solid var(--line)",
+                  }}
+                >
+                  <label className="field">
+                    Shipping charged buyer
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={shipping}
+                      onChange={(e) => setShipping(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    Courier paid
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={courier}
+                      onChange={(e) => setCourier(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    Platform commission
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={commission}
+                      onChange={(e) => setCommission(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    Packaging cost
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={packing}
+                      onChange={(e) => setPacking(e.target.value)}
+                    />
+                  </label>
+                  <label className="field full">
+                    Discount (optional)
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={discount}
+                      onChange={(e) => setDiscount(e.target.value)}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
+
+          {(mode === "Purchase" || txKind === "Sale") && (
+            <div className="form-grid">
+              {mode === "Purchase" && (
                 <label className="field">
                   Discount (optional)
                   <input
@@ -2019,49 +2268,18 @@ export function Composer({
                     onChange={(e) => setDiscount(e.target.value)}
                   />
                 </label>
-                <label className="field">
-                  Account
-                  <select
-                    value={account}
-                    onChange={(e) => setAccount(e.target.value as Wallet)}
-                  >
-                    {WALLETS.map((w) => (
-                      <option key={w}>{w}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </div>
-          )}
-
-          {(mode === "Purchase" || txKind === "Sale") && (
-            <div className="form-grid">
-              {mode === "Purchase" && (
-                <>
-                  <label className="field">
-                    Discount (optional)
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      value={discount}
-                      onChange={(e) => setDiscount(e.target.value)}
-                    />
-                  </label>
-                  <label className="field">
-                    Account
-                    <select
-                      value={account}
-                      onChange={(e) => setAccount(e.target.value as Wallet)}
-                    >
-                      {WALLETS.map((w) => (
-                        <option key={w}>{w}</option>
-                      ))}
-                    </select>
-                  </label>
-                </>
               )}
+              <label className="field">
+                Account
+                <select
+                  value={account}
+                  onChange={(e) => setAccount(e.target.value as Wallet)}
+                >
+                  {WALLETS.map((w) => (
+                    <option key={w}>{w}</option>
+                  ))}
+                </select>
+              </label>
               <label className="field">
                 Payment
                 <select

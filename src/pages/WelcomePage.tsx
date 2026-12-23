@@ -284,7 +284,7 @@ export function WelcomePage({
               </p>
             )}
 
-            <div className="divider">or start on this device</div>
+            <div className="divider">or try without signing in</div>
 
             <div className="strip">
               <button

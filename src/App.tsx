@@ -1476,6 +1476,18 @@ export function App() {
         </main>
       </div>
 
+      {!composer && !selectedTx && !showTrash && !showMore && !showTour && !showPlans && (
+        <button
+          type="button"
+          className="mobile-fab"
+          aria-label="Quick add sale"
+          title="New sale"
+          onClick={() => openComposer("Sale")}
+        >
+          <Plus size={22} />
+        </button>
+      )}
+
       <nav className="mobile-dock" aria-label="Mobile navigation">
         {MOBILE_PRIMARY_TABS.map((t) => (
           <button

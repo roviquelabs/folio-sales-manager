@@ -31,14 +31,18 @@ try {
   assert.equal(await page.getByLabel("Language").inputValue(), "en");
   await page.getByRole("button", { name: "Continue with Google" }).waitFor();
   await page.getByText(/7-day free trial/).waitFor();
-  await btn("Use offline");
+  await btn("Guest mode");
   await page.getByLabel("Business name").fill("Odour Elixirs");
   await btn("Create business");
 
-  // First-time 7-Day Free Trial + Feature Guide pop-up appears once right at start
+  // First-time 7-Day Free Trial + Interactive Walkthrough (Next, Previous, Skip)
   await page.getByText(/Welcome to Folio - Sales Manager/).waitFor();
   await page.getByText(/7-Day Free Trial/).waitFor();
-  await btn("Get started");
+  await btn("Next");
+  await page.getByText(/Step 2 · Stock/).waitFor();
+  await btn("Previous");
+  await page.getByText(/Step 1 · Home Dashboard/).waitFor();
+  await btn("Skip");
   await page.getByText(/Welcome to Folio - Sales Manager/).waitFor({ state: "detached" });
 
   await page.getByRole("heading", { name: "Home" }).waitFor();
@@ -110,8 +114,9 @@ try {
   );
   await sheet.getByLabel("Sales channel").selectOption("Instagram");
   await sheet.getByLabel("Order reference").fill("IG-501");
-  await sheet.getByLabel("Customer name (optional)").fill("Aarav Sharma");
+  await sheet.getByLabel("Customer name", { exact: true }).fill("Aarav Sharma");
   await sheet.getByLabel("Customer phone (optional)").fill("9876543210");
+  await sheet.getByRole("button", { name: /Shipping & Other cost/ }).click();
   await sheet.getByLabel("Courier paid").fill("60");
   await sheet.getByLabel("Platform commission").fill("40");
   await btn("Save sale");
@@ -206,12 +211,18 @@ try {
   await page.getByText("Paid · Settled").waitFor();
   await btn("All customers");
 
-  // Typing an existing customer name on a new sale asks before creating duplicate vs reusing
+  // Typing a new product name inside Sale opens Quick Add Product popup & adds straight to sale
   await page.getByRole("group", { name: "Sales view" }).getByRole("button", { name: "Sales" }).click();
   await btn("New sale");
-  const dupSheet = page.locator('[role="dialog"]');
-  await dupSheet.getByRole("button", { name: /Mareva · 8ml/ }).click();
-  await dupSheet.getByLabel("Customer name (optional)").fill("Aarav Sharma");
+  const dupSheet = page.locator('[role="dialog"]').first();
+  await dupSheet.getByLabel("Add items").fill("Velvet Musk");
+  await dupSheet.getByRole("button", { name: /Add "Velvet Musk" as product/ }).click();
+  const quickDlg = page.getByRole("dialog", { name: "Quick add product" });
+  await quickDlg.getByLabel(/Purchase cost/).fill("120");
+  await quickDlg.getByLabel(/Selling price/).fill("350");
+  await quickDlg.getByRole("button", { name: "Save & add to sale" }).click();
+  await dupSheet.getByLabel("Velvet Musk quantity", { exact: true }).waitFor();
+  await dupSheet.getByLabel("Customer name", { exact: true }).fill("Aarav Sharma");
   await btn("Save sale");
   await dupSheet.getByText(/Customer "Aarav Sharma" already exists/).waitFor();
   await dupSheet.getByRole("button", { name: /Create new \(CUST-AAR-02\)/ }).click();
@@ -349,15 +360,17 @@ try {
   await page.getByText("khatrimkashif@gmail.com").first().waitFor();
   await page.getByText("github.com/roviquelabs").first().waitFor();
 
-  // Log out returns to Welcome screen and allows resuming offline books
+  // Log out returns to Welcome screen and allows resuming guest books
   await page.getByRole("button", { name: "Log out" }).first().click();
   await page.getByRole("button", { name: "Continue with Google" }).waitFor();
-  await btn("Open offline books");
+  await btn("Continue as guest");
   await page.getByRole("heading", { name: "Home" }).waitFor();
 
-  // Mobile responsive check (360x780): top trial pill + 5-tab dock + More sheet + zero horizontal overflow
+  // Mobile responsive check (360x780): top trial pill + right FAB bubble + 5-tab dock + zero overflow
   await page.setViewportSize({ width: 360, height: 780 });
   await page.locator(".trial-strip").getByText(/days left/).waitFor();
+  const fabBox = await page.locator(".mobile-fab").boundingBox();
+  assert.ok(fabBox && fabBox.x > 250);
   const dockLabels = await page.locator(".mobile-dock button span").allTextContents();
   assert.deepEqual(dockLabels, ["Home", "Sales", "Purchases", "Stock", "More"]);
   assert.equal(
