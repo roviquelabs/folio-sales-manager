@@ -719,44 +719,79 @@ html.dark .brand-wordmark .logo-light {
 
 .chart-line {
   fill: none;
-  stroke-width: 2.8;
+  stroke-width: 2.1;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-dasharray: var(--path-len, 1400);
+  stroke-dasharray: var(--path-len, 1600);
   stroke-dashoffset: 0;
-  animation: drawCurve 0.95s var(--spring) backwards;
+  animation: drawCurve 0.9s var(--spring) backwards;
 }
 
 .chart-area {
   opacity: 0;
-  animation: fadeArea 0.8s var(--spring) 0.14s forwards;
+  animation: fadeArea 0.75s var(--spring) 0.12s forwards;
 }
 
-.chart-bar {
-  transform-box: fill-box;
-  transform-origin: bottom center;
-  animation: growBar 0.65s var(--spring) backwards;
-  transition: opacity 0.2s ease;
+.chart-hover-band {
+  fill: rgba(0, 0, 0, 0.065);
+  transition: x 0.18s var(--spring), opacity 0.18s ease;
+}
+
+.dark .chart-hover-band {
+  fill: rgba(255, 255, 255, 0.085);
+}
+
+.chart-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--card);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 3;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  transition: left 0.14s var(--spring), top 0.14s var(--spring);
 }
 
 .chart-tooltip {
   position: absolute;
-  top: 4px;
-  transform: translateX(-50%);
-  padding: 7px 11px;
+  transform: translate(-50%, -50%);
+  padding: 9px 13px;
   border-radius: 12px;
-  background: var(--glass-strong);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-float);
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 132px;
+  gap: 3px;
+  min-width: 150px;
   z-index: 4;
+  transition: left 0.16s var(--spring), top 0.16s var(--spring);
   animation: popIn 0.16s var(--spring) backwards;
+}
+
+.dark .chart-tooltip {
+  background: #1c1c1e;
+  border-color: var(--line-strong);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.58);
+}
+
+.chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 12.5px;
+}
+
+.chart-tooltip-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2.5px;
+  background: var(--ink);
+  flex-shrink: 0;
 }
 
 .chart-axis {

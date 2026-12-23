@@ -109,23 +109,44 @@ export const TransactionsChart = memo(function TransactionsChart({
     }));
   }, [visible, metric, plotH]);
 
-  const maxTx = Math.max(1, ...visible.map((p) => p.txCount));
-  const lineD = smoothCurve(coords);
-  const areaD =
-    coords.length > 1
-      ? `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${H - 6} L ${coords[0].x.toFixed(1)} ${H - 6} Z`
-      : "";
+  const lineD = useMemo(() => {
+    if (coords.length === 1) {
+      const y = coords[0].y;
+      return `M ${PAD_X} ${y.toFixed(1)} L ${(W - PAD_X).toFixed(1)} ${y.toFixed(1)}`;
+    }
+    return smoothCurve(coords);
+  }, [coords]);
+
+  const areaD = useMemo(() => {
+    if (coords.length === 1) {
+      const y = coords[0].y;
+      return `M ${PAD_X} ${y.toFixed(1)} L ${(W - PAD_X).toFixed(1)} ${y.toFixed(1)} L ${(W - PAD_X).toFixed(1)} ${H - 6} L ${PAD_X} ${H - 6} Z`;
+    }
+    if (coords.length > 1) {
+      return `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${H - 6} L ${coords[0].x.toFixed(1)} ${H - 6} Z`;
+    }
+    return "";
+  }, [coords, lineD]);
 
   const active = hoverIdx !== null && visible[hoverIdx] ? visible[hoverIdx] : null;
   const activeCoord = hoverIdx !== null && coords[hoverIdx] ? coords[hoverIdx] : null;
 
   const shownAmount = active ? pointValue(active) : headlineTotal;
-  const stroke =
-    metric === "Expenses"
-      ? "var(--amber)"
-      : shownAmount < 0
-        ? "var(--red)"
-        : "var(--accent)";
+  const stroke = shownAmount < 0 ? "var(--red)" : "var(--ink)";
+
+  const axisLabels = useMemo(() => {
+    if (!visible.length) return [];
+    if (visible.length <= 7) return visible.map((p, i) => ({ idx: i, date: p.date }));
+    const count = 7;
+    const picked: { idx: number; date: string }[] = [];
+    for (let k = 0; k < count; k++) {
+      const idx = Math.round((k / (count - 1)) * (visible.length - 1));
+      if (!picked.some((x) => x.idx === idx)) {
+        picked.push({ idx, date: visible[idx].date });
+      }
+    }
+    return picked;
+  }, [visible]);
 
   const formatDay = (iso: string) =>
     new Date(iso + "T12:00").toLocaleDateString("en-IN", {
@@ -229,20 +250,45 @@ export const TransactionsChart = memo(function TransactionsChart({
             onPointerLeave={() => setHoverIdx(null)}
           >
             {active && activeCoord && (
-              <div
-                className="chart-tooltip"
-                style={{
-                  left: `${Math.min(84, Math.max(16, (activeCoord.x / W) * 100))}%`,
-                }}
-              >
-                <strong style={{ fontSize: 13 }}>
-                  {formatMoney(pointValue(active), currency)}
-                </strong>
-                <small style={{ fontSize: 11, color: "var(--ink-2)" }}>
-                  {formatDay(active.date)} · {active.txCount} txn
-                  {active.txCount === 1 ? "" : "s"}
-                </small>
-              </div>
+              <>
+                <span
+                  className="chart-dot"
+                  style={{
+                    left: `${(activeCoord.x / W) * 100}%`,
+                    top: `${(activeCoord.y / H) * 100}%`,
+                    background: stroke,
+                  }}
+                  aria-hidden="true"
+                />
+                <div
+                  className="chart-tooltip"
+                  style={{
+                    left: `${
+                      activeCoord.x > W * 0.62
+                        ? Math.max(20, (activeCoord.x / W) * 100 - 19)
+                        : Math.min(80, (activeCoord.x / W) * 100 + 19)
+                    }%`,
+                    top: `${Math.min(72, Math.max(24, (activeCoord.y / H) * 100))}%`,
+                  }}
+                >
+                  <div className="chart-tooltip-row">
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 7, color: "var(--ink-2)" }}>
+                      <span
+                        className="chart-tooltip-swatch"
+                        style={{ background: stroke }}
+                        aria-hidden="true"
+                      />
+                      {metric}
+                    </span>
+                    <strong style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
+                      {formatMoney(pointValue(active), currency)}
+                    </strong>
+                  </div>
+                  <small style={{ fontSize: 11, color: "var(--ink-3)" }}>
+                    {formatDay(active.date)} · {active.txCount} {active.txCount === 1 ? "entry" : "entries"}
+                  </small>
+                </div>
+              </>
             )}
 
             <svg
@@ -254,42 +300,21 @@ export const TransactionsChart = memo(function TransactionsChart({
             >
               <defs>
                 <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={stroke} stopOpacity="0.28" />
+                  <stop offset="0%" stopColor={stroke} stopOpacity="0.14" />
                   <stop offset="100%" stopColor={stroke} stopOpacity="0" />
                 </linearGradient>
               </defs>
 
-              {[0.25, 0.5, 0.75].map((r) => (
-                <line
-                  key={r}
-                  x1={PAD_X}
-                  x2={W - PAD_X}
-                  y1={PAD_TOP + plotH * r}
-                  y2={PAD_TOP + plotH * r}
-                  stroke="var(--line)"
-                  strokeDasharray="3 5"
+              {activeCoord && (
+                <rect
+                  className="chart-hover-band"
+                  x={Math.max(4, activeCoord.x - 22)}
+                  y={8}
+                  width={44}
+                  height={H - 14}
+                  rx={10}
                 />
-              ))}
-
-              {visible.map((p, i) => {
-                const c = coords[i];
-                const barH = Math.max(4, (p.txCount / maxTx) * 26);
-                const isHover = hoverIdx === i;
-                return (
-                  <rect
-                    key={p.date}
-                    className="chart-bar"
-                    x={c.x - 4}
-                    y={H - barH}
-                    width={8}
-                    height={barH}
-                    rx={4}
-                    fill={isHover ? stroke : "var(--ink-3)"}
-                    opacity={isHover ? 0.85 : 0.18}
-                    style={{ animationDelay: `${i * 22}ms` }}
-                  />
-                );
-              })}
+              )}
 
               {areaD && (
                 <path className="chart-area" d={areaD} fill={`url(#${gradId})`} />
@@ -300,53 +325,24 @@ export const TransactionsChart = memo(function TransactionsChart({
                   className="chart-line"
                   d={lineD}
                   stroke={stroke}
-                  style={{ "--path-len": 1400 } as CSSProperties}
+                  vectorEffect="non-scaling-stroke"
+                  style={{ "--path-len": 1600 } as CSSProperties}
                 />
-              )}
-
-              {coords.length === 1 && (
-                <circle cx={coords[0].x} cy={coords[0].y} r={5} fill={stroke} />
-              )}
-
-              {activeCoord && (
-                <>
-                  <line
-                    x1={activeCoord.x}
-                    x2={activeCoord.x}
-                    y1={PAD_TOP - 8}
-                    y2={H - 4}
-                    stroke={stroke}
-                    strokeWidth={1.3}
-                    strokeDasharray="3 3"
-                    opacity={0.7}
-                  />
-                  <circle
-                    cx={activeCoord.x}
-                    cy={activeCoord.y}
-                    r={10}
-                    fill={stroke}
-                    opacity={0.18}
-                  />
-                  <circle
-                    cx={activeCoord.x}
-                    cy={activeCoord.y}
-                    r={4.5}
-                    fill="var(--card)"
-                    stroke={stroke}
-                    strokeWidth={2.5}
-                  />
-                </>
               )}
             </svg>
           </div>
           <div className="chart-axis">
-            <span>{formatDay(visible[0].date)}</span>
-            <span>
-              {visible.length > 2
-                ? formatDay(visible[Math.floor(visible.length / 2)].date)
-                : ""}
-            </span>
-            <span>{formatDay(visible[visible.length - 1].date)}</span>
+            {axisLabels.map((item) => (
+              <span
+                key={item.date}
+                style={{
+                  color: hoverIdx === item.idx ? "var(--ink)" : undefined,
+                  fontWeight: hoverIdx === item.idx ? 600 : undefined,
+                }}
+              >
+                {formatDay(item.date)}
+              </span>
+            ))}
           </div>
         </>
       ) : (
