@@ -34,39 +34,6 @@ export const DESIGNER_EMAIL = "khatrimkashif@gmail.com";
 export const GITHUB_USERNAME = "roviquelabs";
 export const GITHUB_PROFILE_URL = `https://github.com/${GITHUB_USERNAME}`;
 
-function parseEmailSet(raw?: string): string[] {
-  return String(raw || "")
-    .split(/[,\s;]+/)
-    .map((e) => e.trim().toLowerCase())
-    .filter((e) => e.includes("@"));
-}
-
-export const OWNER_LIFETIME_EMAILS = [
-  "khatrimkashif@gmail.com",
-  "roviquelabs@gmail.com",
-];
-
-export const ADMIN_EMAILS = Array.from(
-  new Set([...OWNER_LIFETIME_EMAILS, ...parseEmailSet(env.VITE_ADMIN_EMAILS)]),
-);
-
-export const LIFETIME_FREE_EMAILS = Array.from(
-  new Set([
-    ...OWNER_LIFETIME_EMAILS,
-    ...parseEmailSet(env.VITE_LIFETIME_FREE_EMAILS),
-  ]),
-);
-
-export function isLifetimeFreeEmail(email?: string): boolean {
-  const clean = (email || "").trim().toLowerCase();
-  return Boolean(clean && LIFETIME_FREE_EMAILS.includes(clean));
-}
-
-export function isAdminEmail(email?: string): boolean {
-  const clean = (email || "").trim().toLowerCase();
-  return Boolean(clean && ADMIN_EMAILS.includes(clean));
-}
-
 export const SUPPORT_EMAIL = env.VITE_SUPPORT_EMAIL || COMPANY_EMAIL;
 
 export const GITHUB_REPO =

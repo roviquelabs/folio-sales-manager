@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download, MessageCircle, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { formatMoney, toMinor } from "../core/money.ts";
-import { orderProfitMinor } from "../core/ledger.ts";
+import { orderProfitMinor, type ReturnSaleOptions } from "../core/ledger.ts";
 import { buildWhatsAppInvoiceUrl } from "../core/whatsapp.ts";
 import {
   WALLETS,
@@ -20,17 +20,22 @@ export function TxDetail({
   onReturnSale,
   onEditTx,
   onDeleteTx,
+  staffMode = false,
 }: {
   profile: BusinessProfile;
   tx: Transaction;
   parties?: Party[];
   onSettle: (txId: string, amountMinor: number, account: Wallet) => Promise<void>;
   onConvertOrder: (tx: Transaction) => Promise<void>;
-  onReturnSale: (txId: string) => Promise<void>;
+  onReturnSale: (txId: string, options?: ReturnSaleOptions) => Promise<void>;
   onEditTx?: (tx: Transaction) => void;
   onDeleteTx?: (txId: string) => Promise<void>;
+  staffMode?: boolean;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const [returnMode, setReturnMode] = useState<"refund" | "credit">("refund");
+  const [refundAccount, setRefundAccount] = useState<Wallet>(tx.account);
   const [settleAmt, setSettleAmt] = useState(() =>
     ((tx.totalMinor - tx.paidMinor) / 100).toFixed(2),
   );
@@ -110,7 +115,7 @@ export function TxDetail({
         </div>
       </div>
 
-      {tx.type === "Sale" && tx.status !== "Returned" && (
+      {!staffMode && tx.type === "Sale" && tx.status !== "Returned" && (
         <div
           className="surface between"
           style={{ padding: 14, borderRadius: 16 }}
@@ -243,18 +248,114 @@ export function TxDetail({
                 Convert to invoice
               </button>
             )}
-            {tx.type === "Sale" && tx.status !== "Returned" && (
+            {!staffMode && tx.type === "Sale" && tx.status !== "Returned" && (
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 disabled={busy}
-                onClick={() => run(() => onReturnSale(tx.id))}
+                onClick={() => {
+                  if (tx.paidMinor > 0) {
+                    setReturnMode("refund");
+                    setRefundAccount(tx.account);
+                    setReturning((v) => !v);
+                  } else {
+                    void run(() => onReturnSale(tx.id));
+                  }
+                }}
               >
                 <RotateCcw size={14} />
                 Return &amp; restock
               </button>
             )}
           </div>
+
+          {returning && tx.type === "Sale" && tx.status !== "Returned" && tx.paidMinor > 0 && (
+            <div
+              className="surface stack"
+              style={{ padding: 14, borderRadius: 16, gap: 10 }}
+            >
+              <strong style={{ fontSize: 13.5 }}>
+                What should happen to {formatMoney(tx.paidMinor, profile.currency)} paid?
+              </strong>
+              <div className="strip" role="radiogroup" aria-label="Return settlement option">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={returnMode === "refund"}
+                  className={`btn btn-sm ${returnMode === "refund" ? "btn-primary" : ""}`}
+                  style={{ minHeight: 44 }}
+                  onClick={() => setReturnMode("refund")}
+                >
+                  Refund money
+                </button>
+                {tx.partyId ? (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={returnMode === "credit"}
+                    className={`btn btn-sm ${returnMode === "credit" ? "btn-primary" : ""}`}
+                    style={{ minHeight: 44 }}
+                    onClick={() => setReturnMode("credit")}
+                  >
+                    Keep as store credit
+                  </button>
+                ) : (
+                  <small className="muted">Walk-in sales must be refunded</small>
+                )}
+              </div>
+              {returnMode === "refund" && (
+                <label className="field">
+                  Refund from account
+                  <select
+                    value={refundAccount}
+                    onChange={(e) => setRefundAccount(e.target.value as Wallet)}
+                  >
+                    {WALLETS.map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="strip">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  style={{ minHeight: 44 }}
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await onReturnSale(tx.id, {
+                        mode: returnMode,
+                        account: returnMode === "refund" ? refundAccount : undefined,
+                      });
+                      setReturning(false);
+                    })
+                  }
+                >
+                  Confirm return
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ minHeight: 44 }}
+                  disabled={busy}
+                  onClick={() => setReturning(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tx.status === "Returned" && tx.returnSettlement && (
+            <div className="surface" style={{ padding: 12, borderRadius: 14, fontSize: 13 }}>
+              {tx.returnSettlement.mode === "credit"
+                ? `Kept ${formatMoney(tx.returnSettlement.amountMinor, profile.currency)} as store credit`
+                : `Refunded ${formatMoney(tx.returnSettlement.amountMinor, profile.currency)} via ${tx.returnSettlement.account || tx.account}`}
+            </div>
+          )}
 
           {!tx.partyPhone && (
             <div
@@ -356,7 +457,7 @@ export function TxDetail({
                 Edit {tx.type.toLowerCase()}
               </button>
             )}
-            {onDeleteTx && (confirmDelete ? (
+            {!staffMode && onDeleteTx && (confirmDelete ? (
               <div className="strip">
                 <button
                   type="button"

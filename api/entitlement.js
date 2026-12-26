@@ -1,10 +1,22 @@
-import { applyCors } from "./_cashfree.js";
-import { resolveEntitlement } from "./_store.js";
+import {
+  applyStrictCors,
+  checkRateLimit,
+  sendSafeError,
+  verifyGoogleToken,
+} from "./_security.js";
+import { getAdminEmails, resolveEntitlement, StoreUnavailableError } from "./_store.js";
 
 export default async function handler(req, res) {
-  if (applyCors(req, res)) return;
+  if (applyStrictCors(req, res)) return;
   if (req.method !== "GET" && req.method !== "POST") {
     res.status(405).json({ error: "Method not allowed" });
+    return;
+  }
+
+  const rl = await checkRateLimit(req, "entitlement", { limit: 60, windowMs: 60_000 });
+  if (!rl.ok) {
+    res.setHeader?.("Retry-After", String(rl.retryAfterSec));
+    res.status(429).json({ error: "Too many requests. Please wait a moment and try again." });
     return;
   }
 
@@ -17,28 +29,35 @@ export default async function handler(req, res) {
     }
   }
   const src = req.method === "GET" ? req.query || {} : body || {};
-  const email = String(src.email || "").trim().toLowerCase();
-  if (!email || !email.includes("@")) {
-    res.status(400).json({ error: "Valid email is required." });
+
+  // Always verify Google token on the server and take the email strictly from it
+  const auth = await verifyGoogleToken(req, body);
+  if (!auth.ok) {
+    res.status(auth.status).json({ error: auth.error });
     return;
   }
 
   try {
     const out = await resolveEntitlement({
-      email,
-      name: src.name,
+      email: auth.email,
+      name: auth.name || src.name,
       businessName: src.businessName,
     });
     res.status(200).json({
       email: out.user.email,
       plan: out.user.plan,
       revoked: Boolean(out.user.revoked || out.user.plan === "revoked"),
+      isAdmin: getAdminEmails().includes(auth.email),
       trialStartedAt: out.user.trialStartedAt,
       trialEndsAt: out.user.trialEndsAt,
       activeUntil: out.user.activeUntil,
       licenseCode: out.licenseCode,
     });
   } catch (err) {
-    res.status(500).json({ error: err?.message || "Entitlement lookup failed." });
+    if (err instanceof StoreUnavailableError) {
+      sendSafeError(res, 503, "Service temporarily unavailable. Please try again.", err);
+      return;
+    }
+    sendSafeError(res, 500, "Unable to check account status. Please try again.", err);
   }
 }

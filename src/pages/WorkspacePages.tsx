@@ -24,7 +24,6 @@ import {
   Upload,
   Users,
 } from "lucide-react";
-import { isAdminEmail } from "../core/appMeta.ts";
 import {
   SUBSCRIPTION_PLANS,
   evaluateSubscription,
@@ -57,7 +56,14 @@ import {
   type Transaction,
   type Wallet,
 } from "../core/types.ts";
+import { ReportsPanel } from "../components/ReportsPanel.tsx";
+import type { DailyClosing } from "../core/types.ts";
 import { decodeCompact, encodeCompact } from "../storage/compact.ts";
+import {
+  listPreMigrationBackups,
+  savePreMigrationBackup,
+  type PreMigrationBackup,
+} from "../storage/idb.ts";
 import { googleConfigured, type DriveSession } from "../storage/drive.ts";
 import { SegmentedControl } from "../components/UI.tsx";
 import { SwipeToDelete } from "../components/SwipeToDelete.tsx";
@@ -70,12 +76,14 @@ const TxRow = memo(function TxRow({
   tx,
   currency,
   onSelect,
+  staffMode = false,
 }: {
   tx: Transaction;
   currency: string;
   onSelect: (tx: Transaction) => void;
+  staffMode?: boolean;
 }) {
-  const profit = tx.type === "Sale" && tx.status !== "Returned" ? orderProfitMinor(tx) : null;
+  const profit = !staffMode && tx.type === "Sale" && tx.status !== "Returned" ? orderProfitMinor(tx) : null;
   return (
     <button
       type="button"
@@ -145,12 +153,14 @@ export const HomePage = memo(function HomePage({
   onOpenComposer,
   onSelectTx,
   onNavigate,
+  staffMode = false,
 }: {
   book: LedgerBook;
   summary: ReturnType<typeof computeSummary>;
   onOpenComposer: (mode: ComposerMode) => void;
   onSelectTx: (tx: Transaction) => void;
   onNavigate: (tab: "Sales" | "Stock" | "Money") => void;
+  staffMode?: boolean;
 }) {
   const ccy = book.profile.currency;
   const purchaseBillIds = new Set(
@@ -170,13 +180,32 @@ export const HomePage = memo(function HomePage({
 
   const tiles: { label: string; value: number; tab: "Sales" | "Stock" | "Money" }[] = [
     { label: "Receivable", value: summary.receivableMinor, tab: "Sales" },
-    { label: "Gross profit", value: summary.grossProfitMinor, tab: "Sales" },
-    { label: "Inventory", value: summary.inventoryValueMinor, tab: "Stock" },
+    ...(!staffMode ? [{ label: "Gross profit", value: summary.grossProfitMinor, tab: "Sales" as const }] : []),
+    ...(!staffMode ? [{ label: "Inventory", value: summary.inventoryValueMinor, tab: "Stock" as const }] : []),
     { label: "Cash & Bank", value: summary.cashTotalMinor, tab: "Money" },
   ];
 
   return (
     <div className="stack" style={{ gap: 18 }}>
+      <div className="strip" style={{ gap: 10 }}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => onOpenComposer("Sale")}
+        >
+          <Plus size={18} />
+          Sale
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => onOpenComposer("Purchase")}
+        >
+          <Plus size={18} />
+          Purchase
+        </button>
+      </div>
+
       <div className="hero-grid">
         <TransactionsChart
           currency={ccy}
@@ -255,6 +284,7 @@ export const HomePage = memo(function HomePage({
                   tx={tx}
                   currency={ccy}
                   onSelect={onSelectTx}
+                  staffMode={staffMode}
                 />
               ))}
             </div>
@@ -282,6 +312,61 @@ export const HomePage = memo(function HomePage({
           </div>
         </section>
       </div>
+
+      {(() => {
+        const lowItems = book.products.filter(
+          (p) => p.trackStock !== false && p.stock <= p.minStock,
+        );
+        if (!lowItems.length) return null;
+        return (
+          <section className="surface stack" style={{ gap: 10 }}>
+            <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>
+                Low stock · {lowItems.length}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                style={{ minHeight: 44 }}
+                onClick={() => onOpenComposer("Purchase")}
+              >
+                <Plus size={14} />
+                Restock
+              </button>
+            </div>
+            <div className="row-list">
+              {lowItems.slice(0, 5).map((p) => (
+                <div
+                  key={p.id}
+                  className="between"
+                  style={{
+                    padding: "8px 0",
+                    borderTop: "1px solid var(--line)",
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>
+                      {productDisplayName(p)}
+                    </strong>
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {p.stock} left · min {p.minStock}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ minHeight: 44 }}
+                    onClick={() => onOpenComposer("Purchase")}
+                  >
+                    Add purchase
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
     </div>
   );
 });
@@ -297,6 +382,8 @@ export const SalesPage = memo(function SalesPage({
   onEditParty,
   onDeleteParty,
   onSettleCustomer,
+  onRefundCredit,
+  onApplyCredit,
 }: {
   book: LedgerBook;
   rows: Transaction[];
@@ -313,10 +400,25 @@ export const SalesPage = memo(function SalesPage({
     account: Wallet,
     note?: string,
   ) => Promise<void>;
+  onRefundCredit?: (
+    customerKey: string,
+    amountMinor: number,
+    account: Wallet,
+    note?: string,
+  ) => Promise<void>;
+  onApplyCredit?: (
+    customerKey: string,
+    txId: string,
+    amountMinor: number,
+  ) => Promise<void>;
 }) {
   const ccy = book.profile.currency;
   const [view, setView] = useState<"Sales" | "Customers">("Sales");
   const [channel, setChannel] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [salesQuery, setSalesQuery] = useState("");
+  const [fromDateFilter, setFromDateFilter] = useState("");
+  const [toDateFilter, setToDateFilter] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [custQuery, setCustQuery] = useState("");
   const deferredCustQuery = useDeferredValue(custQuery);
@@ -331,9 +433,17 @@ export const SalesPage = memo(function SalesPage({
   const [payErr, setPayErr] = useState("");
   const [payBusy, setPayBusy] = useState(false);
 
+  // Store credit refund bar state
+  const [refundingCredit, setRefundingCredit] = useState(false);
+  const [refundCreditAmt, setRefundCreditAmt] = useState("");
+  const [refundCreditWallet, setRefundCreditWallet] = useState<Wallet>("Cash");
+  const [refundCreditErr, setRefundCreditErr] = useState("");
+  const [refundCreditBusy, setRefundCreditBusy] = useState(false);
+
   useEffect(() => {
     setSelectedCustomerKey("");
     setPaying(false);
+    setRefundingCredit(false);
     setCustQuery("");
     setConfirmDeleteCust(false);
   }, [book.id]);
@@ -379,10 +489,19 @@ export const SalesPage = memo(function SalesPage({
     () =>
       rows.filter((t) => {
         if (t.type !== "Sale" && t.type !== "Order") return false;
-        if (channel === "All") return true;
-        return (t.channel || "In store") === channel;
+        if (channel !== "All" && (t.channel || "In store") !== channel) return false;
+        if (statusFilter !== "All" && t.status !== statusFilter) return false;
+        if (fromDateFilter && t.date < fromDateFilter) return false;
+        if (toDateFilter && t.date > toDateFilter) return false;
+        const q = salesQuery.trim().toLowerCase();
+        if (q) {
+          const itemNames = t.lines.map((l) => l.productName).join(" ");
+          const hay = `${t.number} ${t.partyName || ""} ${t.partyPhone || ""} ${itemNames} ${t.orderRef || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
       }),
-    [rows, channel],
+    [rows, channel, statusFilter, fromDateFilter, toDateFilter, salesQuery],
   );
   const visibleSales = salesRows.slice(0, limit);
 
@@ -396,6 +515,7 @@ export const SalesPage = memo(function SalesPage({
             onClick={() => {
               setSelectedCustomerKey("");
               setPaying(false);
+              setRefundingCredit(false);
               setConfirmDeleteCust(false);
             }}
           >
@@ -509,7 +629,7 @@ export const SalesPage = memo(function SalesPage({
             </div>
           </div>
 
-          <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}>
+          <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", alignItems: "start" }}>
             <div className="kpi-tile" style={{ padding: 14 }}>
               <small className="muted">Total sales ({activeCustomer.orderCount})</small>
               <strong style={{ fontSize: 18 }}>
@@ -536,7 +656,140 @@ export const SalesPage = memo(function SalesPage({
                 {formatMoney(activeCustomer.balanceDueMinor, ccy)}
               </strong>
             </div>
+            {activeCustomer.creditBalanceMinor > 0 && (
+              <div className="kpi-tile" style={{ padding: 14 }}>
+                <small className="muted">Store credit</small>
+                <strong style={{ fontSize: 18, color: "var(--accent)" }}>
+                  {formatMoney(activeCustomer.creditBalanceMinor, ccy)}
+                </strong>
+                <div className="strip" style={{ marginTop: 8 }}>
+                  {onApplyCredit &&
+                    (() => {
+                      const oldestUnpaid = activeCustomer.orders.find(
+                        (o) => o.type === "Sale" && o.status !== "Returned" && o.totalMinor > o.paidMinor,
+                      );
+                      if (!oldestUnpaid) return null;
+                      const amt = Math.min(
+                        activeCustomer.creditBalanceMinor,
+                        oldestUnpaid.totalMinor - oldestUnpaid.paidMinor,
+                      );
+                      return (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-accent"
+                          style={{ minHeight: 44 }}
+                          onClick={() =>
+                            void onApplyCredit(activeCustomer.key, oldestUnpaid.id, amt)
+                          }
+                        >
+                          Apply to {oldestUnpaid.number}
+                        </button>
+                      );
+                    })()}
+                  {onRefundCredit && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ minHeight: 44 }}
+                      onClick={() => {
+                        setRefundCreditAmt(
+                          (activeCustomer.creditBalanceMinor / 100).toFixed(2),
+                        );
+                        setRefundCreditErr("");
+                        setRefundingCredit((v) => !v);
+                      }}
+                    >
+                      Refund credit
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
+
+          {refundingCredit && onRefundCredit && activeCustomer.creditBalanceMinor > 0 && (
+            <form
+              className="surface stack"
+              style={{ padding: 14, borderRadius: 16, background: "var(--subtle)" }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setRefundCreditBusy(true);
+                setRefundCreditErr("");
+                try {
+                  const minor = toMinor(refundCreditAmt);
+                  if (minor <= 0 || minor > activeCustomer.creditBalanceMinor) {
+                    throw Error(
+                      `Enter an amount up to ${formatMoney(activeCustomer.creditBalanceMinor, ccy)}`,
+                    );
+                  }
+                  await onRefundCredit(
+                    activeCustomer.key,
+                    minor,
+                    refundCreditWallet,
+                    "Refunded store credit",
+                  );
+                  setRefundingCredit(false);
+                } catch (err) {
+                  setRefundCreditErr((err as Error).message);
+                } finally {
+                  setRefundCreditBusy(false);
+                }
+              }}
+            >
+              <strong style={{ fontSize: 13.5 }}>Refund store credit</strong>
+              <div className="form-grid">
+                <label className="field">
+                  Amount
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={(activeCustomer.creditBalanceMinor / 100).toFixed(2)}
+                    value={refundCreditAmt}
+                    onChange={(e) => setRefundCreditAmt(e.target.value)}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  Refund from
+                  <select
+                    value={refundCreditWallet}
+                    onChange={(e) => setRefundCreditWallet(e.target.value as Wallet)}
+                  >
+                    {WALLETS.map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {refundCreditErr && (
+                <p className="alert-banner" role="alert" style={{ margin: 0 }}>
+                  {refundCreditErr}
+                </p>
+              )}
+              <div className="strip">
+                <button
+                  type="submit"
+                  className="btn btn-sm btn-primary"
+                  style={{ minHeight: 44 }}
+                  disabled={refundCreditBusy}
+                >
+                  Confirm refund
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ minHeight: 44 }}
+                  disabled={refundCreditBusy}
+                  onClick={() => setRefundingCredit(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
 
           {paying && onSettleCustomer && (
             <form
@@ -853,6 +1106,76 @@ export const SalesPage = memo(function SalesPage({
             />
           </div>
 
+          <details
+            className="surface"
+            style={{ padding: "10px 14px", borderRadius: 16 }}
+          >
+            <summary style={{ fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>
+              More filters
+            </summary>
+            <div className="form-grid" style={{ marginTop: 12 }}>
+              <label className="field">
+                Search customer or item
+                <input
+                  type="search"
+                  placeholder="Name, phone, or item"
+                  value={salesQuery}
+                  onChange={(e) => {
+                    setSalesQuery(e.target.value);
+                    setLimit(PAGE_SIZE);
+                  }}
+                />
+              </label>
+              <label className="field">
+                Payment status
+                <select
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setLimit(PAGE_SIZE);
+                  }}
+                >
+                  <option value="All">All statuses</option>
+                  <option value="Paid">Paid</option>
+                  <option value="Partial">Partial</option>
+                  <option value="Credit">Credit</option>
+                  <option value="Returned">Returned</option>
+                </select>
+              </label>
+              <label className="field">
+                From date
+                <input
+                  type="date"
+                  value={fromDateFilter}
+                  onChange={(e) => setFromDateFilter(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                To date
+                <input
+                  type="date"
+                  value={toDateFilter}
+                  onChange={(e) => setToDateFilter(e.target.value)}
+                />
+              </label>
+            </div>
+            {(salesQuery || statusFilter !== "All" || fromDateFilter || toDateFilter) && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ minHeight: 44, marginTop: 8 }}
+                onClick={() => {
+                  setSalesQuery("");
+                  setStatusFilter("All");
+                  setFromDateFilter("");
+                  setToDateFilter("");
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </details>
+
           <section className="surface">
             <div className="between" style={{ marginBottom: 10 }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>
@@ -911,6 +1234,7 @@ export const StockPage = memo(function StockPage({
   onEditProduct,
   onAddVariant,
   onDeleteProduct,
+  staffMode = false,
 }: {
   book: LedgerBook;
   trashCount: number;
@@ -919,6 +1243,7 @@ export const StockPage = memo(function StockPage({
   onEditProduct: (p: Product) => void;
   onAddVariant: (p: Product) => void;
   onDeleteProduct: (productId: string) => Promise<void>;
+  staffMode?: boolean;
 }) {
   const ccy = book.profile.currency;
   const [filter, setFilter] = useState("");
@@ -1024,14 +1349,19 @@ export const StockPage = memo(function StockPage({
                     gap: 3,
                   }}
                 >
-                  <strong style={{ fontSize: 13.5 }}>
+                  <strong style={{ fontSize: 15 }}>
                     {productDisplayName(p)}
                   </strong>
-                  <small className="muted" style={{ fontSize: 12 }}>
-                    {p.category}
-                    {p.sku ? ` · ${p.sku}` : ""} · Cost{" "}
-                    {formatMoney(p.costMinor, ccy)}
-                  </small>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <span className="badge" style={{ fontSize: 12 }}>
+                      {p.category.toLowerCase().includes("raw") ? "Raw material" : "Item"}
+                    </span>
+                    <small className="muted" style={{ fontSize: 14 }}>
+                      {p.category}
+                      {p.sku ? ` · ${p.sku}` : ""}
+                      {!staffMode && ` · Cost ${formatMoney(p.costMinor, ccy)}`}
+                    </small>
+                  </div>
                 </span>
                 <span
                   style={{
@@ -1057,6 +1387,15 @@ export const StockPage = memo(function StockPage({
                 <div className="strip">
                   <button
                     type="button"
+                    className="btn btn-sm btn-primary"
+                    title="Record a purchase for this item"
+                    onClick={() => onOpenComposer("Purchase")}
+                  >
+                    <Plus size={14} />
+                    Add purchase
+                  </button>
+                  <button
+                    type="button"
                     className="btn btn-sm"
                     title="Add another variant of this item"
                     onClick={() => onAddVariant(p)}
@@ -1073,7 +1412,7 @@ export const StockPage = memo(function StockPage({
                   >
                     <Pencil size={15} />
                   </button>
-                  {confirmId === p.id ? (
+                  {!staffMode && (confirmId === p.id ? (
                     <div className="strip">
                       <button
                         type="button"
@@ -1103,7 +1442,7 @@ export const StockPage = memo(function StockPage({
                     >
                       <Trash2 size={15} />
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
               </SwipeToDelete>
@@ -1143,6 +1482,8 @@ export const MoneyPage = memo(function MoneyPage({
   onDeleteParty,
   onDeleteTx,
   onSelectTx,
+  onSaveClosing,
+  staffMode,
 }: {
   book: LedgerBook;
   summary: ReturnType<typeof computeSummary>;
@@ -1153,6 +1494,8 @@ export const MoneyPage = memo(function MoneyPage({
   onDeleteParty: (partyId: string) => Promise<void>;
   onDeleteTx: (txId: string) => Promise<void>;
   onSelectTx: (tx: Transaction) => void;
+  onSaveClosing?: (closing: DailyClosing) => Promise<void>;
+  staffMode?: boolean;
 }) {
   const ccy = book.profile.currency;
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -1197,6 +1540,7 @@ export const MoneyPage = memo(function MoneyPage({
       </div>
 
       <div className="split-2">
+        {!staffMode && (
         <section className="surface stack">
           <h3 style={{ margin: 0, fontSize: 16 }}>Profit &amp; Loss</h3>
           <div className="between">
@@ -1234,6 +1578,7 @@ export const MoneyPage = memo(function MoneyPage({
             </strong>
           </div>
         </section>
+        )}
 
         <section className="surface stack">
           <div className="between">
@@ -1370,6 +1715,14 @@ export const MoneyPage = memo(function MoneyPage({
           </p>
         )}
       </section>
+
+      {onSaveClosing && (
+        <ReportsPanel
+          book={book}
+          staffMode={staffMode}
+          onSaveClosing={onSaveClosing}
+        />
+      )}
     </div>
   );
 });
@@ -1378,6 +1731,7 @@ export const SettingsPage = memo(function SettingsPage({
   book,
   books,
   session,
+  accountEmail,
   trashCount,
   pinRecord,
   subRecord,
@@ -1394,10 +1748,13 @@ export const SettingsPage = memo(function SettingsPage({
   onLockNow,
   onOpenPlans,
   onOpenAdmin,
+  staffMode,
+  onToggleStaffMode,
 }: {
   book: LedgerBook;
   books: LedgerBook[];
   session?: DriveSession;
+  accountEmail?: string;
   trashCount: number;
   pinRecord: PinRecord | null;
   subRecord: SubscriptionRecord;
@@ -1414,11 +1771,64 @@ export const SettingsPage = memo(function SettingsPage({
   onLockNow: () => void;
   onOpenPlans: () => void;
   onOpenAdmin?: () => void;
+  staffMode?: boolean;
+  onToggleStaffMode?: (next: boolean) => void;
 }) {
   const { lang, setLang, t } = useI18n();
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [savedCopies, setSavedCopies] = useState<PreMigrationBackup[]>([]);
+  const [confirmRestoreId, setConfirmRestoreId] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    listPreMigrationBackups(accountEmail)
+      .then((items) => {
+        if (active) setSavedCopies(items);
+      })
+      .catch(() => {
+        if (active) setSavedCopies([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountEmail, book.rev]);
+
+  async function downloadSavedCopy(entry: PreMigrationBackup) {
+    const bytes = await encodeCompact([entry.book]);
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const blob = new Blob([copy], { type: "application/gzip" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const safeName = entry.businessName.replace(/[^\w\- ]+/g, "").trim() || "Business";
+    const datePart = entry.savedAt.slice(0, 10);
+    a.download = `Folio Saved Copy - ${safeName} - ${datePart}.lgz`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setMsg(`Downloaded saved copy of ${entry.businessName}.`);
+  }
+
+  async function restoreSavedCopy(entry: PreMigrationBackup) {
+    await savePreMigrationBackup(book, accountEmail, "Saved before restoring");
+    const nextEpoch = Math.max(book.syncEpoch || 0, entry.book.syncEpoch || 0) + 1;
+    const nextRev = Math.max(book.rev, entry.book.rev) + 1;
+    const restoredWithEpoch: LedgerBook = {
+      ...entry.book,
+      syncEpoch: nextEpoch,
+      rev: nextRev,
+      updatedAt: new Date().toISOString(),
+    };
+    await onRestoreBooks([restoredWithEpoch]);
+    const refreshed = await listPreMigrationBackups(accountEmail);
+    setSavedCopies(refreshed);
+    setConfirmRestoreId("");
+    setMsg(
+      `Restored ${entry.businessName}. A copy of your previous data was saved automatically.`,
+    );
+  }
 
   const subStatus = useMemo(() => evaluateSubscription(subRecord), [subRecord]);
 
@@ -1474,6 +1884,64 @@ export const SettingsPage = memo(function SettingsPage({
     await onRestoreBooks(restored);
     setMsg(
       `Restored ${restored.length} business${restored.length === 1 ? "" : "es"}.`,
+    );
+  }
+
+  if (staffMode && onToggleStaffMode) {
+    return (
+      <div className="stack" style={{ gap: 18 }}>
+        <section className="surface stack" style={{ gap: 10 }}>
+          <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <h3 style={{ margin: "0 0 2px" }}>Staff mode is on</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+                Cost, profit, deleting, settings, sync, backup, and exports are locked on this device. This is not full account security.
+              </p>
+            </div>
+            <form
+              className="strip"
+              style={{ gap: 8, flexWrap: "wrap" }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!pinRecord) {
+                  onToggleStaffMode(false);
+                  return;
+                }
+                const ok = await verifyPinAgainstRecord(currentPin, pinRecord);
+                if (!ok) {
+                  setPinErr("Incorrect owner PIN.");
+                  return;
+                }
+                setCurrentPin("");
+                setPinErr("");
+                onToggleStaffMode(false);
+              }}
+            >
+              <input
+                type="password"
+                inputMode="numeric"
+                placeholder="Owner PIN"
+                aria-label="Owner PIN to exit Staff mode"
+                value={currentPin}
+                onChange={(e) => setCurrentPin(e.target.value)}
+                style={{ width: 120, minHeight: 44 }}
+              />
+              <button
+                type="submit"
+                className="btn btn-sm btn-primary"
+                style={{ minHeight: 44 }}
+              >
+                Unlock
+              </button>
+            </form>
+          </div>
+          {pinErr && (
+            <p className="alert-banner" role="alert" style={{ margin: 0 }}>
+              {pinErr}
+            </p>
+          )}
+        </section>
+      </div>
     );
   }
 
@@ -1702,7 +2170,195 @@ export const SettingsPage = memo(function SettingsPage({
             {msg}
           </p>
         )}
+
+        {savedCopies.length > 0 && (
+          <div
+            className="stack"
+            style={{
+              gap: 10,
+              paddingTop: 12,
+              borderTop: "1px solid var(--line)",
+            }}
+          >
+            <div>
+              <strong style={{ fontSize: 13.5 }}>Saved safety copies</strong>
+              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12.5 }}>
+                Created automatically before updates or restores.
+              </p>
+            </div>
+            {savedCopies.map((entry) => {
+              const savedDate = new Date(entry.savedAt).toLocaleString(undefined, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              });
+              const confirming = confirmRestoreId === entry.id;
+              return (
+                <div
+                  key={entry.id}
+                  className="stack"
+                  style={{
+                    gap: 8,
+                    padding: 12,
+                    borderRadius: 14,
+                    background: "var(--bg)",
+                    border: "1px solid var(--line)",
+                  }}
+                >
+                  <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
+                    <div>
+                      <strong style={{ fontSize: 13.5 }}>
+                        {entry.businessName}
+                      </strong>
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        {entry.label || "Saved before app update"} · {savedDate}
+                      </div>
+                    </div>
+                    <div className="strip">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ minHeight: 44 }}
+                        disabled={busy}
+                        onClick={() => run(() => downloadSavedCopy(entry))}
+                      >
+                        <Download size={14} />
+                        Download
+                      </button>
+                      {!confirming && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ minHeight: 44 }}
+                          disabled={busy}
+                          onClick={() => setConfirmRestoreId(entry.id)}
+                        >
+                          Restore
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {confirming && (
+                    <div
+                      className="stack"
+                      style={{
+                        gap: 8,
+                        paddingTop: 8,
+                        borderTop: "1px solid var(--line)",
+                      }}
+                    >
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 13,
+                          lineHeight: 1.45,
+                          color: "var(--ink)",
+                          borderLeft: "3px solid var(--amber)",
+                          paddingLeft: 10,
+                        }}
+                      >
+                        Restoring this copy will replace your newer entries. We will
+                        save a copy of your current data first.
+                      </p>
+                      <div className="strip">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          style={{ minHeight: 44 }}
+                          disabled={busy}
+                          onClick={() => run(() => restoreSavedCopy(entry))}
+                        >
+                          Replace with this copy
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          style={{ minHeight: 44 }}
+                          disabled={busy}
+                          onClick={() => setConfirmRestoreId("")}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
+
+      {/* Staff mode */}
+      {onToggleStaffMode && (
+        <section className="surface stack" style={{ gap: 10 }}>
+          <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <h3 style={{ margin: "0 0 2px" }}>Staff mode</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+                Hides cost, profit, deleting, settings, and exports on this device. This is not full account security.
+              </p>
+            </div>
+            {!staffMode ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ minHeight: 44 }}
+                onClick={() => {
+                  if (!pinRecord) {
+                    setMsg("Set an App Lock PIN below first to use Staff mode.");
+                    return;
+                  }
+                  onToggleStaffMode(true);
+                }}
+              >
+                Turn on Staff mode
+              </button>
+            ) : (
+              <form
+                className="strip"
+                style={{ gap: 8, flexWrap: "wrap" }}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!pinRecord) {
+                    onToggleStaffMode(false);
+                    return;
+                  }
+                  const ok = await verifyPinAgainstRecord(currentPin, pinRecord);
+                  if (!ok) {
+                    setPinErr("Incorrect owner PIN.");
+                    return;
+                  }
+                  setCurrentPin("");
+                  setPinErr("");
+                  onToggleStaffMode(false);
+                }}
+              >
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  placeholder="Owner PIN"
+                  aria-label="Owner PIN to exit Staff mode"
+                  value={currentPin}
+                  onChange={(e) => setCurrentPin(e.target.value)}
+                  style={{ width: 120, minHeight: 44 }}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-sm btn-primary"
+                  style={{ minHeight: 44 }}
+                >
+                  Unlock
+                </button>
+              </form>
+            )}
+          </div>
+          {pinErr && (
+            <p className="alert-banner" role="alert" style={{ margin: 0 }}>
+              {pinErr}
+            </p>
+          )}
+        </section>
+      )}
 
       {/* App Lock PIN (Optional 4 or 6 digits) */}
       <section className="surface stack">
@@ -2150,7 +2806,7 @@ export const SettingsPage = memo(function SettingsPage({
                 : "Upgrade via Cashfree"}
             </button>
           )}
-          {onOpenAdmin && isAdminEmail(session?.user.email) && (
+          {onOpenAdmin && Boolean(subRecord.isAdmin) && (
             <button
               type="button"
               className="btn btn-sm"

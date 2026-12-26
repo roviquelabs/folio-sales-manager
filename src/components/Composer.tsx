@@ -6,6 +6,7 @@ import {
   type BrandImageKind,
 } from "../core/imageShrink.ts";
 import { formatMoney, todayISO, toMinor } from "../core/money.ts";
+import { preserveProductCostInStaffMode } from "../core/staffMode.ts";
 import {
   computeCustomerLedgers,
   computeLines,
@@ -86,8 +87,10 @@ export function Composer({
   onSaveParty,
   onDeleteParty,
   onSaveProfile,
+  staffMode = false,
 }: {
   mode: ComposerMode;
+  staffMode?: boolean;
   book?: LedgerBook;
   editProduct?: Product;
   editParty?: Party;
@@ -298,7 +301,16 @@ export function Composer({
     newName: string;
     newCode: string;
   } | null>(null);
-  const [account, setAccount] = useState<Wallet>(editTx?.account || "Cash");
+  const [account, setAccount] = useState<Wallet>(() => {
+    if (editTx?.account) return editTx.account;
+    try {
+      const saved = localStorage.getItem("folioLastAccount") as Wallet | null;
+      if (saved && WALLETS.includes(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "Cash";
+  });
   const [paymentMode, setPaymentMode] = useState<"Paid" | "Partial" | "Credit">(
     editTx
       ? editTx.status === "Credit" || editTx.paidMinor === 0
@@ -409,11 +421,39 @@ export function Composer({
   }
 
   const products = book?.products || [];
-  const filteredProducts = products.filter((p) =>
-    `${p.name} ${p.variant || ""} ${p.sku} ${p.category}`
-      .toLowerCase()
-      .includes(search.toLowerCase()),
-  );
+  const soldQtyByProd = new Map<string, number>();
+  for (const t of book?.transactions || []) {
+    if (t.type !== "Sale" || t.status === "Returned") continue;
+    for (const l of t.lines) {
+      soldQtyByProd.set(l.productId, (soldQtyByProd.get(l.productId) || 0) + l.qty);
+    }
+  }
+  const filteredProducts = products
+    .filter((p) =>
+      `${p.name} ${p.variant || ""} ${p.sku} ${p.category}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+    )
+    .sort((a, b) => {
+      if (search.trim()) return 0;
+      const diff = (soldQtyByProd.get(b.id) || 0) - (soldQtyByProd.get(a.id) || 0);
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    });
+
+  const recentCustomers = (() => {
+    const seen = new Set<string>();
+    const out: Party[] = [];
+    for (const t of book?.transactions || []) {
+      if (t.type !== "Sale" || !t.partyId || seen.has(t.partyId)) continue;
+      const party = (book?.parties || []).find((p) => p.id === t.partyId);
+      if (party) {
+        seen.add(party.id);
+        out.push(party);
+      }
+      if (out.length >= 4) break;
+    }
+    return out;
+  })();
 
   function addLine(p: Product) {
     const idx = lines.findIndex((l) => l.productId === p.id);
@@ -491,7 +531,11 @@ export function Composer({
           sku,
           category: itemCategory,
           unit: unit.trim() || "pcs",
-          costMinor: toMinor(cost || "0"),
+          costMinor: preserveProductCostInStaffMode(
+            staffMode,
+            editProduct?.costMinor,
+            toMinor(cost || "0"),
+          ),
           priceMinor: toMinor(price || "0"),
           taxRate: Number(taxRate) || 0,
           stock: hasStock ? Number(stock) || 0 : 0,
@@ -635,7 +679,7 @@ export function Composer({
             Business type
             <select value={bizType} onChange={(e) => setBizType(e.target.value)}>
               <option>Retail &amp; Online</option>
-              <option>Perfume &amp; Cosmetics</option>
+              <option>Retail &amp; Wholesale</option>
               <option>Apparel &amp; Fashion</option>
               <option>Food &amp; Grocery</option>
               <option>Electronics &amp; Gadgets</option>
@@ -900,7 +944,7 @@ export function Composer({
                   );
                 }
               }}
-              placeholder="e.g. Mareva"
+              placeholder="e.g. Classic Item"
             />
           </label>
           <label className="field">
@@ -924,6 +968,7 @@ export function Composer({
               placeholder="e.g. 8ml, 30ml, XL, 500g"
             />
           </label>
+          {!staffMode && (
           <label className="field">
             Purchase cost ({ccy})
             <input
@@ -935,6 +980,7 @@ export function Composer({
               onChange={(e) => setCost(e.target.value)}
             />
           </label>
+          )}
           <label className="field">
             Selling price ({ccy})
             <input
@@ -1034,7 +1080,7 @@ export function Composer({
                 }}
                 placeholder={
                   mode === "Supplier"
-                    ? "e.g. Royal Glass Bottles / Aroma Essence"
+                    ? "e.g. ABC Packaging / Global Supplies"
                     : undefined
                 }
               />
@@ -1399,6 +1445,27 @@ export function Composer({
                       </label>
                     )}
 
+                    {!selectedCustomer && recentCustomers.length > 0 && (
+                      <div className="stack full" style={{ gap: 6 }}>
+                        <small className="muted" style={{ fontSize: 11.5 }}>
+                          Recent customers
+                        </small>
+                        <div className="strip" style={{ gap: 6 }}>
+                          {recentCustomers.map((rc) => (
+                            <button
+                              key={rc.id}
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ minHeight: 44 }}
+                              onClick={() => selectCustomerAccount(rc)}
+                            >
+                              {rc.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <label className="field">
                       Customer name
                       <input
@@ -1686,7 +1753,7 @@ export function Composer({
                   <input
                     value={purchaseItemDesc}
                     onChange={(e) => setPurchaseItemDesc(e.target.value)}
-                    placeholder="e.g. 50ml Glass Bottles, Oud Oil 1L"
+                    placeholder="e.g. Packing Box, Raw Material"
                   />
                 </label>
               </div>
@@ -1880,7 +1947,7 @@ export function Composer({
                       <input
                         value={quickProdName}
                         onChange={(e) => setQuickProdName(e.target.value)}
-                        placeholder="e.g. Mareva"
+                        placeholder="e.g. Classic Item"
                         autoFocus
                       />
                     </label>
@@ -2273,7 +2340,15 @@ export function Composer({
                 Account
                 <select
                   value={account}
-                  onChange={(e) => setAccount(e.target.value as Wallet)}
+                  onChange={(e) => {
+                    const next = e.target.value as Wallet;
+                    setAccount(next);
+                    try {
+                      localStorage.setItem("folioLastAccount", next);
+                    } catch {
+                      // ignore
+                    }
+                  }}
                 >
                   {WALLETS.map((w) => (
                     <option key={w}>{w}</option>

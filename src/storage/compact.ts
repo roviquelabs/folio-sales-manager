@@ -1,3 +1,4 @@
+import { migrateBookToV2 } from "../core/migration.ts";
 import type { LedgerBook } from "../core/types.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -88,6 +89,7 @@ export async function encodeCompact(
 export async function decodeCompact(
   input: Uint8Array | ArrayBuffer | string,
   pass = "",
+  options?: { skipMigration?: boolean },
 ): Promise<LedgerBook[]> {
   const bytes =
     typeof input === "string"
@@ -119,7 +121,9 @@ export async function decodeCompact(
     const plain = dec(isGzip(decrypted) ? await gunzipBytes(decrypted) : decrypted);
     const books = JSON.parse(plain) as LedgerBook[];
     if (!Array.isArray(books) || !books.length) throw Error("Backup is empty");
-    return books;
+    return options?.skipMigration
+      ? books
+      : books.map((b) => migrateBookToV2(b).book);
   }
 
   if (!Array.isArray(parsed.books) || !parsed.books.length) {
@@ -127,5 +131,7 @@ export async function decodeCompact(
   }
   const actual = await sha256Hex(enc(JSON.stringify(parsed.books)));
   if (actual !== parsed.checksum) throw Error("Backup file is corrupted");
-  return parsed.books;
+  return options?.skipMigration
+    ? parsed.books
+    : parsed.books.map((b) => migrateBookToV2(b).book);
 }

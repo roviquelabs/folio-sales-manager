@@ -1,4 +1,4 @@
-import { APP_NAME, COMPANY_EMAIL, isLifetimeFreeEmail } from "./appMeta.ts";
+import { APP_NAME, COMPANY_EMAIL } from "./appMeta.ts";
 
 export const TRIAL_DAYS = 7;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -38,6 +38,7 @@ export type SubscriptionRecord = {
   scope: string;
   plan: SubscriptionPlanId;
   revoked?: boolean;
+  isAdmin?: boolean;
   trialStartedAt: string;
   trialEndsAt: string;
   activeUntil?: string;
@@ -180,15 +181,6 @@ export function loadOrStartSubscription(
       try {
         const parsed = JSON.parse(raw) as SubscriptionRecord;
         if (parsed.trialStartedAt && parsed.trialEndsAt) {
-          if (isLifetimeFreeEmail(scope) && parsed.plan !== "lifetime" && !parsed.revoked) {
-            const upgraded: SubscriptionRecord = {
-              ...parsed,
-              plan: "lifetime",
-              updatedAt: new Date(now).toISOString(),
-            };
-            saveSubscriptionRecord(upgraded);
-            return upgraded;
-          }
           return parsed;
         }
       } catch {
@@ -209,10 +201,9 @@ export function loadOrStartSubscription(
     }
   }
 
-  const freeForever = isLifetimeFreeEmail(scope);
   const record: SubscriptionRecord = {
     scope,
-    plan: freeForever ? "lifetime" : "trial",
+    plan: "trial",
     trialStartedAt: new Date(trialStartMs).toISOString(),
     trialEndsAt: new Date(trialStartMs + TRIAL_DAYS * DAY_MS).toISOString(),
     updatedAt: new Date(now).toISOString(),
@@ -245,7 +236,7 @@ export function evaluateSubscription(
     };
   }
 
-  if (record.plan === "lifetime" || isLifetimeFreeEmail(record.scope)) {
+  if (record.plan === "lifetime") {
     return {
       state: "active-lifetime",
       plan: "lifetime",
@@ -564,6 +555,7 @@ export async function verifyCashfreeOrderReturn(options: {
  */
 export async function syncAccountEntitlement(options: {
   email?: string;
+  googleToken?: string;
   name?: string;
   businessName?: string;
   record: SubscriptionRecord;
@@ -572,6 +564,8 @@ export async function syncAccountEntitlement(options: {
 }): Promise<SubscriptionRecord | null> {
   const email = (options.email || "").trim().toLowerCase();
   if (!email || !email.includes("@")) return null;
+  const googleToken = (options.googleToken || "").trim();
+  if (!googleToken) return null;
 
   const endpoint = (options.entitlementUrlOverride ?? ENTITLEMENT_API_URL).trim();
   const fetcher = options.fetchImpl || globalThis.fetch;
@@ -580,9 +574,11 @@ export async function syncAccountEntitlement(options: {
   try {
     const res = await fetcher(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${googleToken}`,
+      },
       body: JSON.stringify({
-        email,
         name: options.name,
         businessName: options.businessName,
       }),
@@ -593,16 +589,19 @@ export async function syncAccountEntitlement(options: {
     const data = (await res.json()) as {
       plan?: SubscriptionPlanId | "revoked";
       revoked?: boolean;
+      isAdmin?: boolean;
       trialStartedAt?: string;
       trialEndsAt?: string;
       activeUntil?: string;
       licenseCode?: string;
     };
+    const isAdmin = Boolean(data.isAdmin);
 
     if (data.revoked || data.plan === "revoked") {
       const next: SubscriptionRecord = {
         ...options.record,
         revoked: true,
+        isAdmin,
         updatedAt: new Date().toISOString(),
       };
       saveSubscriptionRecord(next);
@@ -612,7 +611,7 @@ export async function syncAccountEntitlement(options: {
     if (data.licenseCode && (data.plan === "lifetime" || data.plan === "1m" || data.plan === "1y")) {
       return await verifyAndActivateCode({
         code: data.licenseCode,
-        record: { ...options.record, revoked: false },
+        record: { ...options.record, revoked: false, isAdmin },
         email,
       });
     }
@@ -622,6 +621,7 @@ export async function syncAccountEntitlement(options: {
         ...options.record,
         plan: "lifetime",
         revoked: false,
+        isAdmin,
         updatedAt: new Date().toISOString(),
       };
       saveSubscriptionRecord(next);
@@ -633,6 +633,7 @@ export async function syncAccountEntitlement(options: {
         ...options.record,
         plan: data.plan,
         revoked: false,
+        isAdmin,
         activeUntil: data.activeUntil,
         updatedAt: new Date().toISOString(),
       };
@@ -645,6 +646,7 @@ export async function syncAccountEntitlement(options: {
         ...options.record,
         plan: "trial",
         revoked: false,
+        isAdmin,
         activeUntil: undefined,
         trialStartedAt: data.trialStartedAt || options.record.trialStartedAt,
         trialEndsAt: data.trialEndsAt,

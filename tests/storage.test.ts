@@ -13,7 +13,7 @@ import {
 } from "../src/storage/idb.ts";
 import {
   DRIVE_BACKUP_FOLDER,
-  canonicalDriveName,
+  canonicalV2DriveName,
   isFolioBackupFileName,
   syncAllFromDrive,
   syncBookNow,
@@ -39,10 +39,12 @@ function makeMemoryDrive(): {
       ops.push(existingFileId ? `PATCH:${id}` : `POST:${id}`);
       const meta: DriveFileMeta = {
         id,
-        name: canonicalDriveName(book.id, book.profile.name),
+        name: canonicalV2DriveName(book.id, book.profile.name),
         size: String(bytes.byteLength),
         appProperties: {
-          bookId: book.id,
+          bookIdV2: book.id,
+          syncFormat: "2",
+          schemaVersion: String(book.version || 2),
           rev: String(book.rev),
           title: book.profile.name,
           updatedAt: book.updatedAt,
@@ -63,9 +65,9 @@ function makeMemoryDrive(): {
 test("compact gzip encoding compresses significantly, validates checksum and supports password lock", async () => {
   let book = createBook({ name: "Apple Minimal", currency: "INR" });
   book = addOrUpdateProduct(book, {
-    name: "Signature Elixir",
+    name: "Signature Item",
     sku: "SIG-01",
-    category: "Fragrance",
+    category: "General",
     unit: "pcs",
     costMinor: toMinor("300"),
     priceMinor: toMinor("950"),
@@ -149,7 +151,7 @@ test("direct Google Drive sync updates canonical file in-place and syncs across 
   assert.equal(files.size, 1);
   assert.equal(DRIVE_BACKUP_FOLDER, "Folio Sales Manager Backup");
   const savedMeta = files.get(s1.fileId)?.meta;
-  assert.ok(savedMeta?.name.startsWith("Folio Sales Manager Backup - Luxe Studio"));
+  assert.ok(savedMeta?.name.startsWith("Folio Sync v2 - Luxe Studio"));
   assert.equal(isFolioBackupFileName(savedMeta?.name || ""), true);
 
   const prod = devA.products[0];
