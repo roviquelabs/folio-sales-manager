@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isLifetimeFreeEmail } from "../src/core/appMeta.ts";
 import {
   DAY_MS,
   TRIAL_DAYS,
@@ -277,14 +276,7 @@ test("Cashfree serverless create-order and verify APIs enforce server pricing an
 
 test("Owner emails get automatic Lifetime Free and Admin Portal grants/revokes work via /api/admin-users", async () => {
   installMockStorage();
-  assert.equal(isLifetimeFreeEmail("khatrimkashif@gmail.com"), true);
-  assert.equal(isLifetimeFreeEmail("roviquelabs@gmail.com"), true);
-  assert.equal(isLifetimeFreeEmail("randomuser@gmail.com"), false);
-
-  const ownerSub = loadOrStartSubscription("khatrimkashif@gmail.com");
-  const ownerStatus = evaluateSubscription(ownerSub);
-  assert.equal(ownerStatus.state, "active-lifetime");
-  assert.equal(ownerStatus.plan, "lifetime");
+  const origFetch = globalThis.fetch;
 
   const kp = await crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" },
@@ -310,8 +302,11 @@ test("Owner emails get automatic Lifetime Free and Admin Portal grants/revokes w
   });
   assert.equal(evaluateSubscription(unlockedLt).state, "active-lifetime");
 
-  // Admin Portal APIs + /api/entitlement sync
+  // Admin Portal APIs + /api/entitlement sync (env-configured owners + Google token verification)
   process.env.ADMIN_PORTAL_KEY = "super-secret-admin-pass";
+  process.env.OWNER_EMAILS = "owner@example.com";
+  process.env.ADMIN_EMAILS = "admin@example.com";
+  process.env.GOOGLE_CLIENT_ID = "folio-test-client.apps.googleusercontent.com";
   process.env.FOLIO_LICENSE_PRIVATE_JWK = JSON.stringify(privJwk);
   try {
     type ApiHandler = (
@@ -328,7 +323,13 @@ test("Owner emails get automatic Lifetime Free and Admin Portal grants/revokes w
     // Wrong passkey rejected
     const badAuth: { status?: number; json?: Record<string, unknown> } = {};
     await adminMod.default(
-      { method: "GET", headers: { "x-admin-key": "wrong" } },
+      {
+        method: "GET",
+        headers: {
+          "x-admin-key": "wrong",
+          "x-admin-email": "admin@example.com",
+        },
+      },
       {
         status: (code: number) => ({
           json: (p: Record<string, unknown>) => {
@@ -345,7 +346,10 @@ test("Owner emails get automatic Lifetime Free and Admin Portal grants/revokes w
     await adminMod.default(
       {
         method: "POST",
-        headers: { "x-admin-key": "super-secret-admin-pass" },
+        headers: {
+          "x-admin-key": "super-secret-admin-pass",
+          "x-admin-email": "admin@example.com",
+        },
         body: {
           action: "grant",
           email: "vipfriend@gmail.com",
@@ -368,7 +372,13 @@ test("Owner emails get automatic Lifetime Free and Admin Portal grants/revokes w
     // Directory lists owner + vipfriend
     const listRes: { status?: number; json?: { users?: Array<{ email: string; plan: string }>; stats?: { lifetime: number } } } = {};
     await adminMod.default(
-      { method: "GET", headers: { "x-admin-key": "super-secret-admin-pass" } },
+      {
+        method: "GET",
+        headers: {
+          "x-admin-key": "super-secret-admin-pass",
+          "x-admin-email": "admin@example.com",
+        },
+      },
       {
         status: (code: number) => ({
           json: (p: typeof listRes.json) => {
@@ -385,12 +395,24 @@ test("Owner emails get automatic Lifetime Free and Admin Portal grants/revokes w
       ),
     );
 
-    // Entitlement lookup returns lifetime for vipfriend@gmail.com & syncAccountEntitlement updates local record
+    // Entitlement lookup verifies Google token and returns lifetime for vipfriend@gmail.com
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          aud: "folio-test-client.apps.googleusercontent.com",
+          email: "vipfriend@gmail.com",
+          email_verified: "true",
+          expires_in: "3500",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )) as unknown as typeof fetch;
+
     const entRes: { status?: number; json?: Record<string, unknown> } = {};
     await entMod.default(
       {
         method: "POST",
-        body: { email: "vipfriend@gmail.com", name: "Vip Friend" },
+        headers: { authorization: "Bearer valid-google-token" },
+        body: { name: "Vip Friend" },
       },
       {
         status: (code: number) => ({
@@ -407,6 +429,7 @@ test("Owner emails get automatic Lifetime Free and Admin Portal grants/revokes w
     const vipLocal = loadOrStartSubscription("vipfriend@gmail.com");
     const synced = await syncAccountEntitlement({
       email: "vipfriend@gmail.com",
+      googleToken: "valid-google-token",
       record: vipLocal,
       fetchImpl: (async () =>
         new Response(
@@ -421,7 +444,11 @@ test("Owner emails get automatic Lifetime Free and Admin Portal grants/revokes w
     assert.ok(synced);
     assert.equal(evaluateSubscription(synced).state, "active-lifetime");
   } finally {
+    globalThis.fetch = origFetch;
     delete process.env.ADMIN_PORTAL_KEY;
+    delete process.env.OWNER_EMAILS;
+    delete process.env.ADMIN_EMAILS;
+    delete process.env.GOOGLE_CLIENT_ID;
     delete process.env.FOLIO_LICENSE_PRIVATE_JWK;
   }
 });

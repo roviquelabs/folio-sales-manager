@@ -1,15 +1,25 @@
-import { applyCors, signLicenseCode } from "./_cashfree.js";
+import { signLicenseCode } from "./_cashfree.js";
+import { applyStrictCors, checkRateLimit, sendSafeError } from "./_security.js";
 import {
-  BUILTIN_OWNER_EMAILS,
   deleteUserRecord,
   getAllUsers,
+  getOwnerEmails,
   getWhitelistLifetimeEmails,
+  StoreUnavailableError,
   upsertUserRecord,
   verifyAdminPasskey,
 } from "./_store.js";
 
 export default async function handler(req, res) {
-  if (applyCors(req, res)) return;
+  if (applyStrictCors(req, res)) return;
+
+  const rl = await checkRateLimit(req, "admin-users", { limit: 30, windowMs: 60_000 });
+  if (!rl.ok) {
+    res.setHeader?.("Retry-After", String(rl.retryAfterSec));
+    res.status(429).json({ error: "Too many requests. Please wait a moment and try again." });
+    return;
+  }
+
   const auth = verifyAdminPasskey(req);
   if (!auth.ok) {
     res.status(auth.status).json({ error: auth.error });
@@ -17,34 +27,42 @@ export default async function handler(req, res) {
   }
 
   if (req.method === "GET") {
-    const { users, persistence } = await getAllUsers();
-    const now = Date.now();
-    const stats = {
-      total: users.length,
-      lifetime: users.filter((u) => u.plan === "lifetime" && !u.revoked).length,
-      paid: users.filter(
-        (u) =>
-          (u.plan === "1m" || u.plan === "1y") &&
-          !u.revoked &&
-          u.activeUntil &&
-          Date.parse(u.activeUntil) > now,
-      ).length,
-      trial: users.filter(
-        (u) =>
-          u.plan === "trial" &&
-          !u.revoked &&
-          u.trialEndsAt &&
-          Date.parse(u.trialEndsAt) > now,
-      ).length,
-      revenueInr: users.reduce((sum, u) => sum + (Number(u.amountPaidInr) || 0), 0),
-    };
-    res.status(200).json({
-      users,
-      stats,
-      persistence,
-      ownerEmails: BUILTIN_OWNER_EMAILS,
-      whitelistEmails: getWhitelistLifetimeEmails(),
-    });
+    try {
+      const { users, persistence } = await getAllUsers();
+      const now = Date.now();
+      const stats = {
+        total: users.length,
+        lifetime: users.filter((u) => u.plan === "lifetime" && !u.revoked).length,
+        paid: users.filter(
+          (u) =>
+            (u.plan === "1m" || u.plan === "1y") &&
+            !u.revoked &&
+            u.activeUntil &&
+            Date.parse(u.activeUntil) > now,
+        ).length,
+        trial: users.filter(
+          (u) =>
+            u.plan === "trial" &&
+            !u.revoked &&
+            u.trialEndsAt &&
+            Date.parse(u.trialEndsAt) > now,
+        ).length,
+        revenueInr: users.reduce((sum, u) => sum + (Number(u.amountPaidInr) || 0), 0),
+      };
+      res.status(200).json({
+        users,
+        stats,
+        persistence,
+        ownerEmails: getOwnerEmails(),
+        whitelistEmails: getWhitelistLifetimeEmails(),
+      });
+    } catch (err) {
+      if (err instanceof StoreUnavailableError) {
+        sendSafeError(res, 503, "Service temporarily unavailable. Please try again.", err);
+        return;
+      }
+      sendSafeError(res, 500, "Unable to load users. Please try again.", err);
+    }
     return;
   }
 
@@ -92,7 +110,11 @@ export default async function handler(req, res) {
       });
       res.status(200).json(out);
     } catch (err) {
-      res.status(400).json({ error: err?.message || "Failed to update user." });
+      if (err instanceof StoreUnavailableError) {
+        sendSafeError(res, 503, "Service temporarily unavailable. Please try again.", err);
+        return;
+      }
+      sendSafeError(res, 400, "Unable to update user. Please check the details and try again.", err);
     }
     return;
   }
@@ -103,7 +125,11 @@ export default async function handler(req, res) {
       const out = await deleteUserRecord(email);
       res.status(200).json(out);
     } catch (err) {
-      res.status(400).json({ error: err?.message || "Failed to delete user." });
+      if (err instanceof StoreUnavailableError) {
+        sendSafeError(res, 503, "Service temporarily unavailable. Please try again.", err);
+        return;
+      }
+      sendSafeError(res, 400, "Unable to remove user. Please try again.", err);
     }
     return;
   }

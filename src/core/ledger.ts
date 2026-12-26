@@ -1,12 +1,16 @@
 import { newId, todayISO } from "./money.ts";
+import { computeV2Balances, seedCountersFromBook } from "./migration.ts";
 import {
+  CURRENT_BOOK_VERSION,
   TRASH_RETENTION_DAYS,
   type BusinessProfile,
   type Channel,
+  type CostFlag,
   type LedgerBook,
   type OrderLine,
   type Party,
   type PartyKind,
+  type PaymentAllocation,
   type Product,
   type Transaction,
   type TrashEntry,
@@ -36,6 +40,7 @@ export function createBook(input: {
   currency?: string;
   taxEnabled?: boolean;
   taxId?: string;
+  defaultLowStock?: number;
   ownerName?: string;
   phone?: string;
   address?: string;
@@ -55,6 +60,10 @@ export function createBook(input: {
     currency: (input.currency?.trim() || "INR").toUpperCase(),
     taxEnabled: !!input.taxEnabled,
     taxId: input.taxId?.trim() || "",
+    defaultLowStock:
+      input.defaultLowStock !== undefined && input.defaultLowStock >= 0
+        ? Math.floor(input.defaultLowStock)
+        : 2,
     ownerName: input.ownerName?.trim() || undefined,
     phone: input.phone?.trim() || undefined,
     address: input.address?.trim() || undefined,
@@ -66,13 +75,14 @@ export function createBook(input: {
   };
   return {
     id,
-    version: 1,
+    version: CURRENT_BOOK_VERSION,
     rev: 1,
     updatedAt: now,
     profile,
     products: [],
     parties: [],
     transactions: [],
+    counters: {},
   };
 }
 
@@ -92,9 +102,152 @@ export function computeLines(lines: OrderLine[], taxEnabled: boolean) {
   return { subtotalMinor, taxMinor, cogsMinor };
 }
 
+export function allocateNumber(
+  book: LedgerBook,
+  prefix: string,
+  deviceCode?: string,
+): { number: string; counters: Record<string, number> } {
+  const key = prefix.toUpperCase();
+  const cleanCode = (deviceCode ?? book.deviceId ?? "")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .toUpperCase()
+    .slice(0, 6);
+  const counterKey = cleanCode ? `${key}-${cleanCode}` : key;
+  const counters = seedCountersFromBook(book);
+  const next = (counters[counterKey] || 0) + 1;
+  counters[counterKey] = next;
+  return {
+    number: cleanCode
+      ? `${key}-${cleanCode}-${String(next).padStart(4, "0")}`
+      : `${key}-${String(next).padStart(4, "0")}`,
+    counters,
+  };
+}
+
 export function nextNumber(book: LedgerBook, prefix: string): string {
-  const count = book.transactions.filter((t) => t.number.startsWith(prefix)).length + 1;
-  return `${prefix}-${String(count).padStart(4, "0")}`;
+  return allocateNumber(book, prefix).number;
+}
+
+function getPaymentAllocations(t: Transaction): PaymentAllocation[] {
+  if (t.allocations?.length) return t.allocations;
+  if (t.refTxId) return [{ txId: t.refTxId, amountMinor: t.paidMinor }];
+  return [];
+}
+
+function getAllocatedSumByTx(transactions: Transaction[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const t of transactions) {
+    if (t.type !== "Payment") continue;
+    const kind = t.paymentKind || "Payment";
+    if (kind !== "Payment" && kind !== "CreditApply") continue;
+    for (const a of getPaymentAllocations(t)) {
+      map.set(a.txId, (map.get(a.txId) || 0) + a.amountMinor);
+    }
+  }
+  return map;
+}
+
+function getInitialCashPaid(
+  t: Transaction,
+  allocatedByTx: Map<string, number>,
+): number {
+  if (t.initialPaidMinor !== undefined) return t.initialPaidMinor;
+  return Math.max(
+    0,
+    t.paidMinor - (allocatedByTx.get(t.id) || 0) - (t.creditAppliedMinor || 0),
+  );
+}
+
+/**
+ * Recalculates weighted average cost for the specified productIds from
+ * chronological Purchase & Sale history WITHOUT reversing previous averages.
+ * If opening stock existed before recorded purchases, flags the product
+ * instead of guessing. Never modifies unitCostMinor or cogsMinor on past sales.
+ */
+function recalculateWeightedAverageCosts(
+  originalBook: LedgerBook,
+  nextProducts: Product[],
+  nextTransactions: Transaction[],
+  affectedProductIds: Set<string>,
+  nowIso: string,
+): { products: Product[]; costFlags: CostFlag[] } {
+  const flags = [...(originalBook.costFlags || [])].filter(
+    (f) => !affectedProductIds.has(f.productId),
+  );
+  const products = nextProducts.map((p) => {
+    if (!affectedProductIds.has(p.id) || p.trackStock === false) return p;
+
+    const origProduct = originalBook.products.find((op) => op.id === p.id);
+    if (!origProduct) return p;
+
+    // Derive opening stock before recorded active transactions in the original book
+    let origPurchased = 0;
+    let origSold = 0;
+    for (const t of originalBook.transactions) {
+      if (t.type === "Purchase") {
+        origPurchased += t.lines
+          .filter((l) => l.productId === p.id)
+          .reduce((s, l) => s + l.qty, 0);
+      } else if (t.type === "Sale" && t.status !== "Returned") {
+        origSold += t.lines
+          .filter((l) => l.productId === p.id)
+          .reduce((s, l) => s + l.qty, 0);
+      }
+    }
+    const openingStock = Number((origProduct.stock - origPurchased + origSold).toFixed(3));
+
+    if (openingStock > 0) {
+      flags.push({
+        productId: p.id,
+        productName: p.name,
+        reason: `Opening stock of ${openingStock} existed before recorded purchases. Average cost could not be derived automatically from history — please verify cost price.`,
+      });
+      return p;
+    }
+
+    const events = nextTransactions
+      .filter(
+        (t) =>
+          (t.type === "Purchase" || (t.type === "Sale" && t.status !== "Returned")) &&
+          t.lines.some((l) => l.productId === p.id),
+      )
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.createdAt.localeCompare(b.createdAt) ||
+          a.id.localeCompare(b.id),
+      );
+
+    let qty = 0;
+    let avgCostMinor = 0;
+    for (const ev of events) {
+      const matched = ev.lines.filter((l) => l.productId === p.id);
+      if (ev.type === "Purchase") {
+        for (const l of matched) {
+          const incomingVal = Math.max(
+            0,
+            Math.round(l.qty * Math.max(0, l.unitPriceMinor)) - l.discountMinor,
+          );
+          const nextQty = qty + l.qty;
+          if (nextQty > 0) {
+            avgCostMinor = Math.round((qty * avgCostMinor + incomingVal) / nextQty);
+          }
+          qty = nextQty;
+        }
+      } else {
+        const soldQty = matched.reduce((s, l) => s + l.qty, 0);
+        qty = Math.max(0, qty - soldQty);
+      }
+    }
+
+    return {
+      ...p,
+      costMinor: events.some((e) => e.type === "Purchase") ? avgCostMinor : p.costMinor,
+      updatedAt: nowIso,
+    };
+  });
+
+  return { products, costFlags: flags };
 }
 
 function tokenizeWords(text: string): string[] {
@@ -243,15 +396,32 @@ export function addOrUpdateProduct(
   }
   const now = new Date().toISOString();
   const nextProducts = [...book.products];
+  let nextAdjustments = book.stockAdjustments;
   if (input.id) {
     const idx = nextProducts.findIndex((p) => p.id === input.id);
     if (idx < 0) throw Error("Product not found");
+    const prev = nextProducts[idx];
+    const delta = Number((input.stock - prev.stock).toFixed(3));
+    if (trackStock && delta !== 0) {
+      nextAdjustments = [
+        ...(book.stockAdjustments || []),
+        {
+          id: newId("adj"),
+          productId: input.id,
+          delta,
+          note: "Manual stock update",
+          createdAt: now,
+        },
+      ];
+    }
     nextProducts[idx] = {
+      ...prev,
       ...input,
       id: input.id,
       name,
       variant,
       sku,
+      openingStock: prev.openingStock,
       trackStock,
       updatedAt: now,
     };
@@ -262,6 +432,7 @@ export function addOrUpdateProduct(
       name,
       variant,
       sku,
+      openingStock: input.stock,
       trackStock,
       updatedAt: now,
     });
@@ -271,6 +442,7 @@ export function addOrUpdateProduct(
     rev: book.rev + 1,
     updatedAt: now,
     products: nextProducts,
+    stockAdjustments: nextAdjustments,
   };
 }
 
@@ -325,8 +497,44 @@ export function deleteProduct(
     rev: book.rev + 1,
     updatedAt: nowIso,
     products: book.products.filter((p) => p.id !== productId),
+    tombstones: [
+      { id: productId, kind: "product" as const, deletedAt: nowIso },
+      ...(book.tombstones || []).filter((t) => !(t.kind === "product" && t.id === productId)),
+    ],
     trash: [entry, ...activeTrashItems(book, nowMs)],
   };
+}
+
+function statusForPaid(paidMinor: number, totalMinor: number): "Paid" | "Partial" | "Credit" {
+  if (paidMinor >= totalMinor) return "Paid";
+  if (paidMinor > 0) return "Partial";
+  return "Credit";
+}
+
+export function getCustomerCreditBalance(
+  book: LedgerBook,
+  customerKey: string,
+): number {
+  if (!customerKey) return 0;
+  let earned = 0;
+  let used = 0;
+  for (const t of book.transactions) {
+    if (
+      t.type === "Sale" &&
+      t.status === "Returned" &&
+      t.partyId === customerKey &&
+      t.returnSettlement?.mode === "credit"
+    ) {
+      earned += t.returnSettlement.amountMinor;
+    } else if (
+      t.type === "Payment" &&
+      t.partyId === customerKey &&
+      (t.paymentKind === "CreditApply" || t.paymentKind === "CreditRefund")
+    ) {
+      used += t.totalMinor;
+    }
+  }
+  return Math.max(0, earned - used);
 }
 
 export function deleteTransaction(
@@ -339,7 +547,62 @@ export function deleteTransaction(
   const nowIso = new Date(nowMs).toISOString();
   const expiresIso = new Date(nowMs + TRASH_TTL_MS).toISOString();
 
-  const nextProducts = book.products.map((p) => {
+  // Case 1: Deleting a Payment -> reverse its allocations on target invoices
+  if (target.type === "Payment") {
+    const kind = target.paymentKind || "Payment";
+    const allocations = getPaymentAllocations(target);
+    const allocMap = new Map<string, number>();
+    for (const a of allocations) {
+      allocMap.set(a.txId, (allocMap.get(a.txId) || 0) + a.amountMinor);
+    }
+
+    const nextTransactions = book.transactions
+      .filter((t) => t.id !== txId)
+      .map((t) => {
+        if (kind === "Payment" || kind === "CreditApply") {
+          const applied = allocMap.get(t.id);
+          if (!applied || (t.type !== "Sale" && t.type !== "Purchase")) return t;
+          const nextPaid = Math.max(0, t.paidMinor - applied);
+          const nextCreditApplied =
+            kind === "CreditApply"
+              ? Math.max(0, (t.creditAppliedMinor || 0) - applied)
+              : t.creditAppliedMinor;
+          return {
+            ...t,
+            paidMinor: nextPaid,
+            creditAppliedMinor: nextCreditApplied || undefined,
+            status: t.status === "Returned" ? ("Returned" as const) : statusForPaid(nextPaid, t.totalMinor),
+            updatedAt: nowIso,
+          };
+        }
+        return t;
+      });
+
+    const entry: TrashEntry = {
+      id: newId("trash"),
+      kind: "transaction",
+      deletedAt: nowIso,
+      expiresAt: expiresIso,
+      transaction: { ...target },
+    };
+
+    return {
+      ...book,
+      rev: book.rev + 1,
+      updatedAt: nowIso,
+      transactions: nextTransactions,
+      tombstones: [
+        { id: txId, kind: "transaction" as const, deletedAt: nowIso },
+        ...(book.tombstones || []).filter((t) => !(t.kind === "transaction" && t.id === txId)),
+      ],
+      counters: seedCountersFromBook(book),
+      trash: [entry, ...activeTrashItems(book, nowMs)],
+    };
+  }
+
+  // Case 2: Deleting a Sale / Purchase / Order / Expense
+  const affectedPurchaseProducts = new Set<string>();
+  let nextProducts = book.products.map((p) => {
     if (p.trackStock === false) return p;
     const matchedLines = target.lines.filter((l) => l.productId === p.id);
     if (!matchedLines.length) return p;
@@ -352,6 +615,7 @@ export function deleteTransaction(
       };
     }
     if (target.type === "Purchase") {
+      affectedPurchaseProducts.add(p.id);
       return {
         ...p,
         stock: Math.max(0, Number((p.stock - qtySum).toFixed(3))),
@@ -362,9 +626,26 @@ export function deleteTransaction(
   });
 
   const relatedPayments = book.transactions.filter(
-    (t) => t.type === "Payment" && t.refTxId === txId,
+    (t) =>
+      t.type === "Payment" &&
+      (t.refTxId === txId ||
+        (t.allocations?.length === 1 && t.allocations[0].txId === txId)),
   );
   const removedIds = new Set([txId, ...relatedPayments.map((p) => p.id)]);
+  const remainingTransactions = book.transactions.filter((t) => !removedIds.has(t.id));
+
+  let nextCostFlags = book.costFlags;
+  if (affectedPurchaseProducts.size > 0) {
+    const recalc = recalculateWeightedAverageCosts(
+      book,
+      nextProducts,
+      remainingTransactions,
+      affectedPurchaseProducts,
+      nowIso,
+    );
+    nextProducts = recalc.products;
+    nextCostFlags = recalc.costFlags;
+  }
 
   const entry: TrashEntry = {
     id: newId("trash"),
@@ -380,7 +661,19 @@ export function deleteTransaction(
     rev: book.rev + 1,
     updatedAt: nowIso,
     products: nextProducts,
-    transactions: book.transactions.filter((t) => !removedIds.has(t.id)),
+    transactions: remainingTransactions,
+    tombstones: [
+      ...[...removedIds].map((id) => ({
+        id,
+        kind: "transaction" as const,
+        deletedAt: nowIso,
+      })),
+      ...(book.tombstones || []).filter(
+        (t) => !(t.kind === "transaction" && removedIds.has(t.id)),
+      ),
+    ],
+    counters: seedCountersFromBook(book),
+    costFlags: nextCostFlags,
     trash: [entry, ...activeTrashItems(book, nowMs)],
   };
 }
@@ -403,6 +696,9 @@ export function restoreFromTrash(
       rev: book.rev + 1,
       updatedAt: nowIso,
       parties: [party, ...book.parties],
+      tombstones: (book.tombstones || []).filter(
+        (t) => !(t.kind === "party" && t.id === party.id),
+      ),
       trash: remainingTrash,
     };
   }
@@ -424,22 +720,68 @@ export function restoreFromTrash(
       rev: book.rev + 1,
       updatedAt: nowIso,
       products: [restored, ...book.products],
+      tombstones: (book.tombstones || []).filter(
+        (t) => !(t.kind === "product" && t.id === restored.id),
+      ),
       trash: remainingTrash,
     };
   }
 
   const tx = entry.transaction;
-  const nextProducts = book.products.map((p) => ({ ...p }));
+
+  // Restoring a standalone Payment -> re-apply its allocations to target invoices
+  if (tx.type === "Payment") {
+    const kind = tx.paymentKind || "Payment";
+    const allocations = getPaymentAllocations(tx);
+    const allocMap = new Map<string, number>();
+    for (const a of allocations) {
+      allocMap.set(a.txId, (allocMap.get(a.txId) || 0) + a.amountMinor);
+    }
+
+    const updatedExisting = book.transactions.map((t) => {
+      if (kind !== "Payment" && kind !== "CreditApply") return t;
+      const amount = allocMap.get(t.id);
+      if (!amount || (t.type !== "Sale" && t.type !== "Purchase")) return t;
+      const nextPaid = Math.min(t.totalMinor, t.paidMinor + amount);
+      return {
+        ...t,
+        paidMinor: nextPaid,
+        creditAppliedMinor:
+          kind === "CreditApply"
+            ? (t.creditAppliedMinor || 0) + amount
+            : t.creditAppliedMinor,
+        status: t.status === "Returned" ? ("Returned" as const) : statusForPaid(nextPaid, t.totalMinor),
+        updatedAt: nowIso,
+      };
+    });
+
+    const restoredTxs = [tx, ...updatedExisting].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+
+    return {
+      ...book,
+      rev: book.rev + 1,
+      updatedAt: nowIso,
+      transactions: restoredTxs,
+      tombstones: (book.tombstones || []).filter(
+        (t) => !(t.kind === "transaction" && t.id === tx.id),
+      ),
+      counters: seedCountersFromBook(book),
+      trash: remainingTrash,
+    };
+  }
+
+  let nextProducts = book.products.map((p) => ({ ...p }));
+  const affectedPurchaseProducts = new Set<string>();
   for (const l of tx.lines) {
     const prod = nextProducts.find((p) => p.id === l.productId);
     if (!prod || prod.trackStock === false) continue;
     if (tx.type === "Sale" && tx.status !== "Returned") {
-      if (prod.stock < l.qty) {
-        throw Error(`Not enough stock to restore ${tx.number} (${prod.name})`);
-      }
       prod.stock = Number((prod.stock - l.qty).toFixed(3));
       prod.updatedAt = nowIso;
     } else if (tx.type === "Purchase") {
+      affectedPurchaseProducts.add(prod.id);
       prod.stock = Number((prod.stock + l.qty).toFixed(3));
       prod.updatedAt = nowIso;
     }
@@ -451,12 +793,31 @@ export function restoreFromTrash(
     ...book.transactions,
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+  let nextCostFlags = book.costFlags;
+  if (affectedPurchaseProducts.size > 0) {
+    const recalc = recalculateWeightedAverageCosts(
+      { ...book, products: nextProducts },
+      nextProducts,
+      restoredTxs,
+      affectedPurchaseProducts,
+      nowIso,
+    );
+    nextProducts = recalc.products;
+    nextCostFlags = recalc.costFlags;
+  }
+
+  const restoredIds = new Set([tx.id, ...(entry.relatedPayments || []).map((p) => p.id)]);
   return {
     ...book,
     rev: book.rev + 1,
     updatedAt: nowIso,
     products: nextProducts,
     transactions: restoredTxs,
+    tombstones: (book.tombstones || []).filter(
+      (t) => !(t.kind === "transaction" && restoredIds.has(t.id)),
+    ),
+    counters: seedCountersFromBook(book),
+    costFlags: nextCostFlags,
     trash: remainingTrash,
   };
 }
@@ -597,6 +958,10 @@ export function deleteParty(
     rev: book.rev + 1,
     updatedAt: nowIso,
     parties: book.parties.filter((p) => p.id !== partyId),
+    tombstones: [
+      { id: partyId, kind: "party" as const, deletedAt: nowIso },
+      ...(book.tombstones || []).filter((t) => !(t.kind === "party" && t.id === partyId)),
+    ],
     trash: [entry, ...activeTrashItems(book, nowMs)],
   };
 }
@@ -621,8 +986,10 @@ export function recordSaleOrOrder(
     discountMinor?: number;
     account: Wallet;
     paidMinor?: number;
+    applyCreditMinor?: number;
     note?: string;
     fromOrderId?: string;
+    allowOversell?: boolean;
   },
 ): LedgerBook {
   if (!input.lines.length) throw Error("Add at least one item");
@@ -646,7 +1013,9 @@ export function recordSaleOrOrder(
     const prod = nextProducts.find((p) => p.id === l.productId);
     if (!prod) throw Error(`Unknown item: ${l.productName}`);
     if (input.type === "Sale" && prod.trackStock !== false) {
-      if (prod.stock < l.qty) throw Error(`Insufficient stock for ${prod.name}`);
+      if (!input.allowOversell && prod.stock < l.qty) {
+        throw Error(`Insufficient stock for ${prod.name}`);
+      }
       prod.stock = Number((prod.stock - l.qty).toFixed(3));
       prod.updatedAt = now;
     }
@@ -660,18 +1029,12 @@ export function recordSaleOrOrder(
   const shipping = input.shippingChargedMinor || 0;
   const discount = input.discountMinor || 0;
   const totalMinor = Math.max(0, subtotalMinor + taxMinor + shipping - discount);
-  const paidMinor =
+  const rawCashPaid =
     input.type === "Order"
       ? 0
-      : Math.min(totalMinor, input.paidMinor ?? totalMinor);
-  const status =
-    input.type === "Order"
-      ? "Unbilled"
-      : paidMinor >= totalMinor
-        ? "Paid"
-        : paidMinor > 0
-          ? "Partial"
-          : "Credit";
+      : Math.max(0, Math.min(totalMinor, input.paidMinor ?? totalMinor));
+  const requestedCredit =
+    input.type === "Order" ? 0 : Math.max(0, input.applyCreditMinor || 0);
 
   let resolvedPartyId = input.partyId || undefined;
   const existingById = resolvedPartyId
@@ -765,9 +1128,37 @@ export function recordSaleOrOrder(
     }
   }
 
+  let appliedCredit = 0;
+  if (requestedCredit > 0) {
+    if (!resolvedPartyId) {
+      throw Error("Select a customer to apply store credit");
+    }
+    const available = getCustomerCreditBalance(book, resolvedPartyId);
+    if (requestedCredit > available) {
+      throw Error("Applied credit exceeds customer's available credit balance");
+    }
+    appliedCredit = Math.min(requestedCredit, totalMinor);
+  }
+  const initialCashPaid = Math.min(rawCashPaid, Math.max(0, totalMinor - appliedCredit));
+  const paidMinor = initialCashPaid + appliedCredit;
+  const status =
+    input.type === "Order"
+      ? "Unbilled"
+      : paidMinor >= totalMinor
+        ? "Paid"
+        : paidMinor > 0
+          ? "Partial"
+          : "Credit";
+
+  const { number: txNumber, counters: countersAfterTx } = allocateNumber(
+    book,
+    input.type === "Order" ? "ORD" : "INV",
+  );
+  let nextCounters = countersAfterTx;
+
   const tx: Transaction = {
     id: newId("tx"),
-    number: nextNumber(book, input.type === "Order" ? "ORD" : "INV"),
+    number: txNumber,
     date: input.date || todayISO(),
     type: input.type,
     status,
@@ -786,6 +1177,8 @@ export function recordSaleOrOrder(
     subtotalMinor,
     totalMinor,
     paidMinor,
+    initialPaidMinor: input.type === "Sale" ? initialCashPaid : 0,
+    creditAppliedMinor: appliedCredit || undefined,
     cogsMinor: input.type === "Sale" ? cogsMinor : 0,
     account: input.account,
     note: input.note?.trim() || undefined,
@@ -795,6 +1188,40 @@ export function recordSaleOrOrder(
   };
 
   let transactions = [tx, ...book.transactions];
+  if (appliedCredit > 0) {
+    const crdAlloc = allocateNumber({ ...book, counters: nextCounters }, "CRD");
+    nextCounters = crdAlloc.counters;
+    const creditTx: Transaction = {
+      id: newId("tx"),
+      number: crdAlloc.number,
+      date: tx.date,
+      type: "Payment",
+      paymentKind: "CreditApply",
+      status: "Paid",
+      partyId: resolvedPartyId,
+      partyName: resolvedPartyName,
+      partyPhone: resolvedPartyPhone,
+      lines: [],
+      shippingChargedMinor: 0,
+      courierCostMinor: 0,
+      commissionMinor: 0,
+      packagingCostMinor: 0,
+      discountMinor: 0,
+      taxMinor: 0,
+      subtotalMinor: appliedCredit,
+      totalMinor: appliedCredit,
+      paidMinor: appliedCredit,
+      allocations: [{ txId: tx.id, amountMinor: appliedCredit }],
+      cogsMinor: 0,
+      account: input.account,
+      note: `Store credit applied to ${tx.number}`,
+      refTxId: tx.id,
+      createdAt: now,
+      updatedAt: now,
+    };
+    transactions = [creditTx, ...transactions];
+  }
+
   if (input.fromOrderId) {
     transactions = transactions.map((t) =>
       t.id === input.fromOrderId ? { ...t, status: "Paid", updatedAt: now } : t,
@@ -808,6 +1235,7 @@ export function recordSaleOrOrder(
     parties: nextParties,
     products: nextProducts,
     transactions,
+    counters: nextCounters,
   };
 }
 
@@ -945,9 +1373,11 @@ export function recordPurchase(
     }
   }
 
+  const { number: purNumber, counters: nextCounters } = allocateNumber(book, "PUR");
+
   const tx: Transaction = {
     id: newId("tx"),
-    number: nextNumber(book, "PUR"),
+    number: purNumber,
     date: input.date || todayISO(),
     type: "Purchase",
     status,
@@ -964,6 +1394,7 @@ export function recordPurchase(
     subtotalMinor,
     totalMinor,
     paidMinor,
+    initialPaidMinor: paidMinor,
     cogsMinor: 0,
     account: input.account,
     note: input.note?.trim() || undefined,
@@ -978,6 +1409,7 @@ export function recordPurchase(
     parties: nextParties,
     products: nextProducts,
     transactions: [tx, ...book.transactions],
+    counters: nextCounters,
   };
 }
 
@@ -993,9 +1425,10 @@ export function recordExpense(
 ): LedgerBook {
   if (input.amountMinor <= 0) throw Error("Expense amount must be positive");
   const now = new Date().toISOString();
+  const { number: expNumber, counters: nextCounters } = allocateNumber(book, "EXP");
   const tx: Transaction = {
     id: newId("tx"),
-    number: nextNumber(book, "EXP"),
+    number: expNumber,
     date: input.date || todayISO(),
     type: "Expense",
     status: "Paid",
@@ -1021,6 +1454,7 @@ export function recordExpense(
     rev: book.rev + 1,
     updatedAt: now,
     transactions: [tx, ...book.transactions],
+    counters: nextCounters,
   };
 }
 
@@ -1086,18 +1520,21 @@ export function updatePurchase(
   const oldTx = book.transactions[oldIdx];
   const now = new Date().toISOString();
 
+  const affectedProductIds = new Set<string>();
   const reversedProducts = book.products.map((p) => {
     if (p.trackStock === false) return p;
     const qtySum = oldTx.lines
       .filter((l) => l.productId === p.id)
       .reduce((s, l) => s + l.qty, 0);
-    return qtySum > 0
-      ? {
-          ...p,
-          stock: Math.max(0, Number((p.stock - qtySum).toFixed(3))),
-          updatedAt: now,
-        }
-      : p;
+    if (qtySum > 0) {
+      affectedProductIds.add(p.id);
+      return {
+        ...p,
+        stock: Math.max(0, Number((p.stock - qtySum).toFixed(3))),
+        updatedAt: now,
+      };
+    }
+    return p;
   });
 
   const baseBook: LedgerBook = {
@@ -1108,6 +1545,8 @@ export function updatePurchase(
 
   const next = recordPurchase(baseBook, input);
   const [createdTx, ...restTxs] = next.transactions;
+  for (const l of createdTx.lines) affectedProductIds.add(l.productId);
+
   const updatedTx: Transaction = {
     ...createdTx,
     id: oldTx.id,
@@ -1118,11 +1557,23 @@ export function updatePurchase(
   const transactions = [...restTxs];
   transactions.splice(oldIdx, 0, updatedTx);
 
+  // Recalculate weighted average cost chronologically from full history (never reverse!)
+  const recalc = recalculateWeightedAverageCosts(
+    book,
+    next.products,
+    transactions,
+    affectedProductIds,
+    now,
+  );
+
   return {
     ...next,
     rev: book.rev + 1,
     updatedAt: now,
+    products: recalc.products,
+    costFlags: recalc.costFlags,
     transactions,
+    counters: seedCountersFromBook(book),
   };
 }
 
@@ -1174,12 +1625,14 @@ export function settleTransaction(
   const due = target.totalMinor - target.paidMinor;
   if (amountMinor <= 0 || amountMinor > due) throw Error("Invalid settlement amount");
   const now = new Date().toISOString();
+  const { number: payNumber, counters: nextCounters } = allocateNumber(book, "PAY");
 
   const payment: Transaction = {
     id: newId("tx"),
-    number: nextNumber(book, "PAY"),
+    number: payNumber,
     date: todayISO(),
     type: "Payment",
+    paymentKind: "Payment",
     status: "Paid",
     partyId: target.partyId,
     partyName: target.partyName,
@@ -1193,6 +1646,7 @@ export function settleTransaction(
     subtotalMinor: amountMinor,
     totalMinor: amountMinor,
     paidMinor: amountMinor,
+    allocations: [{ txId: target.id, amountMinor }],
     cogsMinor: 0,
     account,
     note: `Settlement for ${target.number}`,
@@ -1217,31 +1671,245 @@ export function settleTransaction(
     rev: book.rev + 1,
     updatedAt: now,
     transactions: [payment, ...transactions],
+    counters: nextCounters,
   };
 }
 
-export function returnSale(book: LedgerBook, txId: string): LedgerBook {
+export type ReturnSaleOptions = {
+  mode?: "refund" | "credit";
+  account?: Wallet;
+  note?: string;
+};
+
+export function returnSale(
+  book: LedgerBook,
+  txId: string,
+  options?: ReturnSaleOptions,
+): LedgerBook {
   const target = book.transactions.find((t) => t.id === txId);
   if (!target || target.type !== "Sale" || target.status === "Returned") {
     throw Error("Only active sales can be returned");
   }
   const now = new Date().toISOString();
+
+  // Sum ALL matching lines for each product (not just the first via .find())
   const nextProducts = book.products.map((p) => {
     if (p.trackStock === false) return p;
-    const line = target.lines.find((l) => l.productId === p.id);
-    return line
-      ? { ...p, stock: Number((p.stock + line.qty).toFixed(3)), updatedAt: now }
+    const qtySum = target.lines
+      .filter((l) => l.productId === p.id)
+      .reduce((s, l) => s + l.qty, 0);
+    return qtySum > 0
+      ? { ...p, stock: Number((p.stock + qtySum).toFixed(3)), updatedAt: now }
       : p;
   });
+
+  const paidSoFar = Math.max(0, target.paidMinor);
+  const mode = options?.mode || "refund";
+  if (paidSoFar > 0 && mode === "credit" && !target.partyId) {
+    throw Error("Walk-in sales cannot keep store credit; choose a refund account instead");
+  }
+
+  let nextCounters = seedCountersFromBook(book);
+  let refundTx: Transaction | undefined;
+  let returnSettlement: Transaction["returnSettlement"];
+
+  if (paidSoFar > 0) {
+    if (mode === "credit") {
+      returnSettlement = {
+        mode: "credit",
+        amountMinor: paidSoFar,
+        settledAt: now,
+      };
+    } else {
+      const paymentsForSale = book.transactions.filter(
+        (t) =>
+          t.type === "Payment" &&
+          (t.paymentKind || "Payment") === "Payment" &&
+          (t.refTxId === target.id || t.allocations?.some((a) => a.txId === target.id)),
+      );
+      const refundAccount =
+        options?.account ||
+        ((target.initialPaidMinor ?? 0) === 0 && paymentsForSale.length
+          ? paymentsForSale[0].account
+          : target.account);
+      const alloc = allocateNumber({ ...book, counters: nextCounters }, "REF");
+      nextCounters = alloc.counters;
+      refundTx = {
+        id: newId("tx"),
+        number: alloc.number,
+        date: todayISO(),
+        type: "Payment",
+        paymentKind: "Refund",
+        status: "Paid",
+        partyId: target.partyId,
+        partyName: target.partyName,
+        partyPhone: target.partyPhone,
+        lines: [],
+        shippingChargedMinor: 0,
+        courierCostMinor: 0,
+        commissionMinor: 0,
+        packagingCostMinor: 0,
+        discountMinor: 0,
+        taxMinor: 0,
+        subtotalMinor: paidSoFar,
+        totalMinor: paidSoFar,
+        paidMinor: paidSoFar,
+        allocations: [{ txId: target.id, amountMinor: paidSoFar }],
+        cogsMinor: 0,
+        account: refundAccount,
+        note: options?.note?.trim() || `Refund for returned ${target.number}`,
+        refTxId: target.id,
+        createdAt: now,
+        updatedAt: now,
+      };
+      returnSettlement = {
+        mode: "refund",
+        amountMinor: paidSoFar,
+        account: refundAccount,
+        paymentTxId: refundTx.id,
+        settledAt: now,
+      };
+    }
+  }
+
+  const updatedTransactions = book.transactions.map((t) =>
+    t.id === txId
+      ? {
+          ...t,
+          status: "Returned" as const,
+          returnSettlement: returnSettlement || t.returnSettlement,
+          updatedAt: now,
+        }
+      : t,
+  );
 
   return {
     ...book,
     rev: book.rev + 1,
     updatedAt: now,
     products: nextProducts,
-    transactions: book.transactions.map((t) =>
-      t.id === txId ? { ...t, status: "Returned", updatedAt: now } : t,
-    ),
+    transactions: refundTx ? [refundTx, ...updatedTransactions] : updatedTransactions,
+    counters: nextCounters,
+  };
+}
+
+export function applyCustomerCredit(
+  book: LedgerBook,
+  customerKey: string,
+  txId: string,
+  amountMinor: number,
+  note?: string,
+): LedgerBook {
+  const target = book.transactions.find(
+    (t) => t.id === txId && t.type === "Sale" && t.status !== "Returned" && t.partyId === customerKey,
+  );
+  if (!target) throw Error("Customer invoice not found");
+  const available = getCustomerCreditBalance(book, customerKey);
+  const due = Math.max(0, target.totalMinor - target.paidMinor);
+  if (amountMinor <= 0 || amountMinor > available || amountMinor > due) {
+    throw Error("Invalid credit amount");
+  }
+  const now = new Date().toISOString();
+  const { number: crdNumber, counters: nextCounters } = allocateNumber(book, "CRD");
+
+  const creditTx: Transaction = {
+    id: newId("tx"),
+    number: crdNumber,
+    date: todayISO(),
+    type: "Payment",
+    paymentKind: "CreditApply",
+    status: "Paid",
+    partyId: target.partyId,
+    partyName: target.partyName,
+    partyPhone: target.partyPhone,
+    lines: [],
+    shippingChargedMinor: 0,
+    courierCostMinor: 0,
+    commissionMinor: 0,
+    packagingCostMinor: 0,
+    discountMinor: 0,
+    taxMinor: 0,
+    subtotalMinor: amountMinor,
+    totalMinor: amountMinor,
+    paidMinor: amountMinor,
+    allocations: [{ txId: target.id, amountMinor }],
+    cogsMinor: 0,
+    account: target.account,
+    note: note?.trim() || `Store credit applied to ${target.number}`,
+    refTxId: target.id,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const nextTransactions = book.transactions.map((t) => {
+    if (t.id !== txId) return t;
+    const paidMinor = t.paidMinor + amountMinor;
+    return {
+      ...t,
+      paidMinor,
+      creditAppliedMinor: (t.creditAppliedMinor || 0) + amountMinor,
+      status: statusForPaid(paidMinor, t.totalMinor),
+      updatedAt: now,
+    };
+  });
+
+  return {
+    ...book,
+    rev: book.rev + 1,
+    updatedAt: now,
+    transactions: [creditTx, ...nextTransactions],
+    counters: nextCounters,
+  };
+}
+
+export function refundCustomerCredit(
+  book: LedgerBook,
+  customerKey: string,
+  amountMinor: number,
+  account: Wallet,
+  note?: string,
+): LedgerBook {
+  const available = getCustomerCreditBalance(book, customerKey);
+  if (amountMinor <= 0 || amountMinor > available) {
+    throw Error("Invalid refund amount");
+  }
+  const party = book.parties.find((p) => p.id === customerKey);
+  const now = new Date().toISOString();
+  const { number: refNumber, counters: nextCounters } = allocateNumber(book, "REF");
+
+  const refundTx: Transaction = {
+    id: newId("tx"),
+    number: refNumber,
+    date: todayISO(),
+    type: "Payment",
+    paymentKind: "CreditRefund",
+    status: "Paid",
+    partyId: customerKey,
+    partyName: party?.name || "Customer",
+    partyPhone: party?.phone,
+    lines: [],
+    shippingChargedMinor: 0,
+    courierCostMinor: 0,
+    commissionMinor: 0,
+    packagingCostMinor: 0,
+    discountMinor: 0,
+    taxMinor: 0,
+    subtotalMinor: amountMinor,
+    totalMinor: amountMinor,
+    paidMinor: amountMinor,
+    cogsMinor: 0,
+    account,
+    note: note?.trim() || "Refund of customer store credit",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  return {
+    ...book,
+    rev: book.rev + 1,
+    updatedAt: now,
+    transactions: [refundTx, ...book.transactions],
+    counters: nextCounters,
   };
 }
 
@@ -1291,45 +1959,24 @@ export function computeSummary(book: LedgerBook, fromDate = "0000", toDate = "99
   const grossProfitMinor = revenueMinor - cogsMinor;
   const netProfitMinor = grossProfitMinor - orderCostsMinor - expensesMinor;
 
-  // All-time balances
-  let receivableMinor = 0;
-  let payableMinor = 0;
-  const walletBalances: Record<Wallet, number> = {
-    Cash: 0,
-    Bank: 0,
-    UPI: 0,
-    Wallet: 0,
-  };
-
-  for (const t of book.transactions) {
-    if (t.type === "Sale" && t.status !== "Returned") {
-      receivableMinor += Math.max(0, t.totalMinor - t.paidMinor);
-      const initialPaid = t.paidMinor;
-      walletBalances[t.account] += initialPaid;
-      walletBalances[t.account] -=
-        t.courierCostMinor + t.commissionMinor + t.packagingCostMinor;
-    } else if (t.type === "Purchase") {
-      payableMinor += Math.max(0, t.totalMinor - t.paidMinor);
-      walletBalances[t.account] -= t.paidMinor;
-    } else if (t.type === "Expense") {
-      walletBalances[t.account] -= t.paidMinor;
-    } else if (t.type === "Payment") {
-      const ref = book.transactions.find((x) => x.id === t.refTxId);
-      if (ref?.type === "Sale") walletBalances[t.account] += t.paidMinor;
-      else if (ref?.type === "Purchase") walletBalances[t.account] -= t.paidMinor;
-    }
-  }
+  // All-time balances via v2 rules (billing-time paid once, later payments once,
+  // legacy already-returned sales preserved, unmatched payments kept in cash).
+  const { receivableMinor, payableMinor, walletBalances, cashTotalMinor } =
+    computeV2Balances(book);
+  const allocatedByTx = getAllocatedSumByTx(book.transactions);
 
   const inventoryValueMinor = book.products.reduce(
     (sum, p) => sum + Math.round(p.stock * p.costMinor),
     0,
   );
-  const cashTotalMinor = Object.values(walletBalances).reduce((a, b) => a + b, 0);
 
   // Daily chart points
+  const byId = new Map(book.transactions.map((t) => [t.id, t]));
   const byDay = new Map<string, DayPoint>();
   for (const t of periodTx) {
-    if (t.type === "Order" || t.status === "Returned") continue;
+    if (t.type === "Order") continue;
+    // Skip legacy already-returned sales (their billing-time cash was excluded in v1)
+    if (t.type === "Sale" && t.status === "Returned" && !t.returnSettlement) continue;
     const p = byDay.get(t.date) || {
       date: t.date,
       revenueMinor: 0,
@@ -1340,21 +1987,33 @@ export function computeSummary(book: LedgerBook, fromDate = "0000", toDate = "99
     };
     p.txCount += 1;
     if (t.type === "Sale") {
-      const net = t.subtotalMinor + t.shippingChargedMinor - t.discountMinor;
       const costs = t.courierCostMinor + t.commissionMinor + t.packagingCostMinor;
-      p.revenueMinor += net;
-      p.profitMinor += net - t.cogsMinor - costs;
-      p.expensesMinor += t.cogsMinor + costs;
-      p.cashFlowMinor += t.paidMinor - costs;
+      const initialCash = getInitialCashPaid(t, allocatedByTx);
+      if (t.status !== "Returned") {
+        const net = t.subtotalMinor + t.shippingChargedMinor - t.discountMinor;
+        p.revenueMinor += net;
+        p.profitMinor += net - t.cogsMinor - costs;
+        p.expensesMinor += t.cogsMinor + costs;
+      }
+      // Include billing-time cash once on the sale's date (for active sales AND v2-settled returns)
+      p.cashFlowMinor += initialCash - costs;
     } else if (t.type === "Expense") {
       p.profitMinor -= t.totalMinor;
       p.expensesMinor += t.totalMinor;
       p.cashFlowMinor -= t.paidMinor;
     } else if (t.type === "Purchase") {
-      p.cashFlowMinor -= t.paidMinor;
+      p.cashFlowMinor -= getInitialCashPaid(t, allocatedByTx);
     } else if (t.type === "Payment") {
-      const ref = book.transactions.find((x) => x.id === t.refTxId);
-      p.cashFlowMinor += ref?.type === "Purchase" ? -t.paidMinor : t.paidMinor;
+      const kind = t.paymentKind || "Payment";
+      if (kind === "CreditApply") {
+        // Non-cash credit application
+      } else if (kind === "Refund" || kind === "CreditRefund") {
+        p.cashFlowMinor -= t.paidMinor;
+      } else {
+        const firstTargetId = t.allocations?.[0]?.txId || t.refTxId;
+        const ref = firstTargetId ? byId.get(firstTargetId) : undefined;
+        p.cashFlowMinor += ref?.type === "Purchase" ? -t.paidMinor : t.paidMinor;
+      }
     }
     byDay.set(t.date, p);
   }
@@ -1445,9 +2104,13 @@ export function computeSupplierLedgers(book: LedgerBook): SupplierLedger[] {
 
   for (const t of book.transactions) {
     if (t.type !== "Payment") continue;
-    const refKey = t.refTxId ? purchaseTxIds.get(t.refTxId) : undefined;
-    if (refKey && map.has(refKey)) {
-      map.get(refKey)!.payments.push(t);
+    const seenKeys = new Set<string>();
+    for (const a of getPaymentAllocations(t)) {
+      const key = purchaseTxIds.get(a.txId);
+      if (key && map.has(key) && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        map.get(key)!.payments.push(t);
+      }
     }
   }
 
@@ -1486,13 +2149,21 @@ export function settleSupplierAccount(
   let remaining = amountMinor;
   const now = new Date().toISOString();
   const settledBills: string[] = [];
-  const nextTx = book.transactions.map((t) => {
-    const idx = unpaid.findIndex((u) => u.id === t.id);
-    if (idx < 0 || remaining <= 0) return t;
-    const due = t.totalMinor - t.paidMinor;
+  const allocations: PaymentAllocation[] = [];
+  const appliedByTx = new Map<string, number>();
+  // Allocate FIFO (oldest unpaid bill first)
+  for (const u of unpaid) {
+    if (remaining <= 0) break;
+    const due = u.totalMinor - u.paidMinor;
     const apply = Math.min(due, remaining);
     remaining -= apply;
-    settledBills.push(t.number);
+    settledBills.push(u.number);
+    allocations.push({ txId: u.id, amountMinor: apply });
+    appliedByTx.set(u.id, apply);
+  }
+  const nextTx = book.transactions.map((t) => {
+    const apply = appliedByTx.get(t.id);
+    if (!apply) return t;
     const paidMinor = t.paidMinor + apply;
     return {
       ...t,
@@ -1503,11 +2174,13 @@ export function settleSupplierAccount(
   });
 
   const primaryBill = unpaid[0];
+  const { number: payNumber, counters: nextCounters } = allocateNumber(book, "PAY");
   const payment: Transaction = {
     id: newId("tx"),
-    number: nextNumber(book, "PAY"),
+    number: payNumber,
     date: todayISO(),
     type: "Payment",
+    paymentKind: "Payment",
     status: "Paid",
     partyId: primaryBill.partyId,
     partyName: primaryBill.partyName,
@@ -1521,6 +2194,7 @@ export function settleSupplierAccount(
     subtotalMinor: amountMinor,
     totalMinor: amountMinor,
     paidMinor: amountMinor,
+    allocations,
     cogsMinor: 0,
     account,
     note: note?.trim() || `Supplier payment (${settledBills.join(", ")})`,
@@ -1534,6 +2208,7 @@ export function settleSupplierAccount(
     rev: book.rev + 1,
     updatedAt: now,
     transactions: [payment, ...nextTx],
+    counters: nextCounters,
   };
 }
 
@@ -1549,6 +2224,7 @@ export type CustomerLedger = {
   totalBilledMinor: number;
   paidMinor: number;
   balanceDueMinor: number;
+  creditBalanceMinor: number;
   orderCount: number;
   lastOrderDate?: string;
   orders: Transaction[];
@@ -1572,6 +2248,7 @@ export function computeCustomerLedgers(book: LedgerBook): CustomerLedger[] {
       totalBilledMinor: 0,
       paidMinor: 0,
       balanceDueMinor: 0,
+      creditBalanceMinor: getCustomerCreditBalance(book, p.id),
       orderCount: 0,
       orders: [],
       payments: [],
@@ -1599,6 +2276,7 @@ export function computeCustomerLedgers(book: LedgerBook): CustomerLedger[] {
         totalBilledMinor: 0,
         paidMinor: 0,
         balanceDueMinor: 0,
+        creditBalanceMinor: getCustomerCreditBalance(book, key),
         orderCount: 0,
         orders: [],
         payments: [],
@@ -1619,9 +2297,18 @@ export function computeCustomerLedgers(book: LedgerBook): CustomerLedger[] {
 
   for (const t of book.transactions) {
     if (t.type !== "Payment") continue;
-    const refKey = t.refTxId ? saleTxIds.get(t.refTxId) : undefined;
-    if (refKey && map.has(refKey)) {
-      map.get(refKey)!.payments.push(t);
+    const seenKeys = new Set<string>();
+    const allocs = getPaymentAllocations(t);
+    if (allocs.length) {
+      for (const a of allocs) {
+        const key = saleTxIds.get(a.txId);
+        if (key && map.has(key) && !seenKeys.has(key)) {
+          seenKeys.add(key);
+          map.get(key)!.payments.push(t);
+        }
+      }
+    } else if (t.partyId && map.has(t.partyId) && t.paymentKind === "CreditRefund") {
+      map.get(t.partyId)!.payments.push(t);
     }
   }
 
@@ -1662,13 +2349,21 @@ export function settleCustomerAccount(
   let remaining = amountMinor;
   const now = new Date().toISOString();
   const settledInvoices: string[] = [];
-  const nextTx = book.transactions.map((t) => {
-    const idx = unpaid.findIndex((u) => u.id === t.id);
-    if (idx < 0 || remaining <= 0) return t;
-    const due = t.totalMinor - t.paidMinor;
+  const allocations: PaymentAllocation[] = [];
+  const appliedByTx = new Map<string, number>();
+  // Allocate FIFO (oldest unpaid invoice first)
+  for (const u of unpaid) {
+    if (remaining <= 0) break;
+    const due = u.totalMinor - u.paidMinor;
     const apply = Math.min(due, remaining);
     remaining -= apply;
-    settledInvoices.push(t.number);
+    settledInvoices.push(u.number);
+    allocations.push({ txId: u.id, amountMinor: apply });
+    appliedByTx.set(u.id, apply);
+  }
+  const nextTx = book.transactions.map((t) => {
+    const apply = appliedByTx.get(t.id);
+    if (!apply) return t;
     const paidMinor = t.paidMinor + apply;
     return {
       ...t,
@@ -1679,11 +2374,13 @@ export function settleCustomerAccount(
   });
 
   const primarySale = unpaid[0];
+  const { number: payNumber, counters: nextCounters } = allocateNumber(book, "PAY");
   const payment: Transaction = {
     id: newId("tx"),
-    number: nextNumber(book, "PAY"),
+    number: payNumber,
     date: todayISO(),
     type: "Payment",
+    paymentKind: "Payment",
     status: "Paid",
     partyId: primarySale.partyId,
     partyName: primarySale.partyName,
@@ -1698,6 +2395,7 @@ export function settleCustomerAccount(
     subtotalMinor: amountMinor,
     totalMinor: amountMinor,
     paidMinor: amountMinor,
+    allocations,
     cogsMinor: 0,
     account,
     note: note?.trim() || `Customer payment (${settledInvoices.join(", ")})`,
@@ -1711,5 +2409,6 @@ export function settleCustomerAccount(
     rev: book.rev + 1,
     updatedAt: now,
     transactions: [payment, ...nextTx],
+    counters: nextCounters,
   };
 }

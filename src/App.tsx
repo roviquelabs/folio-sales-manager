@@ -34,6 +34,7 @@ import {
   activeTrashItems,
   addOrUpdateProduct,
   addParty,
+  applyCustomerCredit,
   computeSummary,
   createBook,
   deleteParty,
@@ -45,6 +46,7 @@ import {
   recordExpense,
   recordPurchase,
   recordSaleOrOrder,
+  refundCustomerCredit,
   restoreFromTrash,
   returnSale,
   settleCustomerAccount,
@@ -55,7 +57,9 @@ import {
   updatePurchase,
   updateSaleOrOrder,
 } from "./core/ledger.ts";
-import { todayISO } from "./core/money.ts";
+import { formatMoney, todayISO } from "./core/money.ts";
+import { getOrCreateDeviceCode, resolveSyncConflict } from "./core/sync.ts";
+import { isActionBlockedInStaffMode, loadStaffMode, persistStaffMode } from "./core/staffMode.ts";
 import type { LedgerBook, Party, Product, Transaction } from "./core/types.ts";
 import {
   getSavedLang,
@@ -88,7 +92,7 @@ import {
   syncBookNow,
   type DriveSession,
 } from "./storage/drive.ts";
-import { APP_NAME, DEFAULT_STORES, isAdminEmail } from "./core/appMeta.ts";
+import { APP_NAME, DEFAULT_STORES } from "./core/appMeta.ts";
 import { AppLoader, BrandWordmark, Sheet, SyncBadge } from "./components/UI.tsx";
 import type { ComposerMode } from "./components/Composer.tsx";
 import {
@@ -272,6 +276,14 @@ export function App() {
   const [supplierPartyId, setSupplierPartyId] = useState<string | undefined>();
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [showTrash, setShowTrash] = useState(false);
+  const [showConflicts, setShowConflicts] = useState(false);
+  const [staffMode, setStaffMode] = useState(() => loadStaffMode());
+
+  function blockIfStaff(action: Parameters<typeof isActionBlockedInStaffMode>[1]): boolean {
+    if (!isActionBlockedInStaffMode(staffMode, action)) return false;
+    setToast("Locked in Staff mode. Ask the owner to unlock.");
+    return true;
+  }
   const [showMore, setShowMore] = useState(false);
   const [showPlans, setShowPlans] = useState(false);
   const [showAdmin, setShowAdmin] = useState(() => {
@@ -364,6 +376,7 @@ export function App() {
     if (activeEmail) {
       void syncAccountEntitlement({
         email: activeEmail,
+        googleToken: session?.token,
         name: session?.user.name,
         record: currentSub,
       }).then((synced) => {
@@ -687,9 +700,17 @@ export function App() {
     };
   }, [session]);
 
-  async function commitBook(nextBook: LedgerBook) {
+  async function commitBook(rawNext: LedgerBook) {
+    const nextBook = rawNext.deviceId
+      ? rawNext
+      : { ...rawNext, deviceId: getOrCreateDeviceCode() };
     setSignedOut(false);
-    await saveLocalBook(nextBook, activeEmail);
+    try {
+      await saveLocalBook(nextBook, activeEmail);
+    } catch {
+      setToast("Could not save on this device. Check free storage and try again.");
+      return;
+    }
     setBooks((prev) => {
       const list = prev || [];
       const exists = list.some((b) => b.id === nextBook.id);
@@ -704,6 +725,7 @@ export function App() {
   }
 
   async function restoreBooks(restored: LedgerBook[]) {
+    if (blockIfStaff("restore")) return;
     setSignedOut(false);
     await saveAllLocalBooks(restored, activeEmail);
     const updated = await listLocalBooks(activeEmail);
@@ -984,7 +1006,7 @@ export function App() {
                   : `${subStatus.daysLeft}d trial`}
             </small>
           </button>
-          {isAdminEmail(activeEmail) && (
+          {Boolean(subRecord.isAdmin) && (
             <button
               type="button"
               className="btn btn-sm"
@@ -1127,18 +1149,6 @@ export function App() {
               onClick={signOut}
             >
               <LogOut size={18} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm topbar-new-btn"
-              aria-label="New"
-              onClick={() => {
-                setEditingProduct(undefined);
-                setComposer("Sale");
-              }}
-            >
-              <Plus size={15} />
-              <span className="desktop-only">New sale</span>
             </button>
           </div>
           {(isPending || displaySyncState === "saving" || connecting) && (
@@ -1308,11 +1318,122 @@ export function App() {
               )}
             </section>
           ) : (
-            <Suspense fallback={<PageSkeleton />}>
+            <>
+              {(book.syncConflicts?.length || 0) > 0 && (
+                <section
+                  className="surface between"
+                  aria-label="Sync updates to review"
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 16,
+                    gap: 10,
+                    marginBottom: 14,
+                    flexWrap: "wrap",
+                    borderLeft: "3px solid var(--amber)",
+                  }}
+                >
+                  <strong style={{ fontSize: 13.5 }}>
+                    {book.syncConflicts!.length}{" "}
+                    {book.syncConflicts!.length === 1
+                      ? "sync update needs"
+                      : "sync updates need"}{" "}
+                    a quick check
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    style={{ minHeight: 44 }}
+                    onClick={() => setShowConflicts(true)}
+                  >
+                    Review
+                  </button>
+                </section>
+              )}
+
+              {((book.migrationReport &&
+                (book.migrationReport.differences.length > 0 ||
+                  book.migrationReport.unmatchedPayments.length > 0)) ||
+                (book.costFlags?.length || 0) > 0) && (
+                <section
+                  className="surface stack"
+                  aria-label="Data update summary"
+                  style={{ padding: 14, borderRadius: 16, gap: 10, marginBottom: 14 }}
+                >
+                  <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
+                    <strong style={{ fontSize: 13.5 }}>
+                      Records updated for accurate cash &amp; stock tracking
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      style={{ minHeight: 44 }}
+                      onClick={() =>
+                        void commitBook({
+                          ...book,
+                          rev: book.rev + 1,
+                          updatedAt: new Date().toISOString(),
+                          migrationReport: undefined,
+                          costFlags: undefined,
+                        })
+                      }
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                  {book.migrationReport &&
+                    book.migrationReport.differences.length > 0 && (
+                      <div className="stack" style={{ gap: 6, fontSize: 12.5 }}>
+                        <span className="muted">Balance changes (before → after):</span>
+                        {book.migrationReport.differences.map((d) => (
+                          <div key={d.field} className="between" style={{ gap: 8, flexWrap: "wrap" }}>
+                            <span>
+                              <strong>{d.field}</strong>: {d.reason}
+                            </span>
+                            <span>
+                              {formatMoney(d.beforeMinor, book.profile.currency)} →{" "}
+                              <strong>
+                                {formatMoney(d.afterMinor, book.profile.currency)}
+                              </strong>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  {book.migrationReport &&
+                    book.migrationReport.unmatchedPayments.length > 0 && (
+                      <div className="stack" style={{ gap: 6, fontSize: 12.5 }}>
+                        <span className="muted">
+                          Unmatched payments (still counted in cash — please review):
+                        </span>
+                        {book.migrationReport.unmatchedPayments.map((u) => (
+                          <div key={u.paymentId} className="between" style={{ gap: 8, flexWrap: "wrap" }}>
+                            <span>
+                              <strong>{u.number}</strong> ({u.date}, {u.account})
+                              {u.partyName ? ` · ${u.partyName}` : ""} — {u.reason}
+                            </span>
+                            <strong>{formatMoney(u.amountMinor, book.profile.currency)}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  {book.costFlags && book.costFlags.length > 0 && (
+                    <div className="stack" style={{ gap: 6, fontSize: 12.5 }}>
+                      <span className="muted">Items needing cost check:</span>
+                      {book.costFlags.map((f) => (
+                        <div key={`${f.productId}-${f.txId || "open"}`}>
+                          <strong>{f.productName}</strong>: {f.reason}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+              <Suspense fallback={<PageSkeleton />}>
               {tab === "Home" ? (
                 <HomePage
                   book={book}
                   summary={summary}
+                  staffMode={staffMode}
                   onOpenComposer={openComposer}
                   onSelectTx={setSelectedTx}
                   onNavigate={switchTab}
@@ -1326,6 +1447,7 @@ export function App() {
                   onOpenTrash={() => setShowTrash(true)}
                   onSelectTx={setSelectedTx}
                   onDeleteTx={async (txId) => {
+                    if (blockIfStaff("delete-transaction")) return;
                     await commitBook(deleteTransaction(book, txId));
                     setToast("Moved to Trash (recoverable for 7 days)");
                   }}
@@ -1345,6 +1467,18 @@ export function App() {
                     );
                     setToast("Customer payment recorded");
                   }}
+                  onRefundCredit={async (key, amountMinor, account, note) => {
+                    await commitBook(
+                      refundCustomerCredit(book, key, amountMinor, account, note),
+                    );
+                    setToast("Store credit refunded");
+                  }}
+                  onApplyCredit={async (key, txId, amountMinor) => {
+                    await commitBook(
+                      applyCustomerCredit(book, key, txId, amountMinor),
+                    );
+                    setToast("Store credit applied");
+                  }}
                 />
               ) : tab === "Purchases" ? (
                 <PurchasesPage
@@ -1355,6 +1489,7 @@ export function App() {
                   onOpenTrash={() => setShowTrash(true)}
                   onSelectTx={setSelectedTx}
                   onDeleteTx={async (txId) => {
+                    if (blockIfStaff("delete-transaction")) return;
                     await commitBook(deleteTransaction(book, txId));
                     setToast("Moved to Trash (recoverable for 7 days)");
                   }}
@@ -1378,6 +1513,7 @@ export function App() {
                 <StockPage
                   book={book}
                   trashCount={trashCount}
+                  staffMode={staffMode}
                   onOpenComposer={openComposer}
                   onOpenTrash={() => setShowTrash(true)}
                   onEditProduct={(p) => {
@@ -1396,6 +1532,7 @@ export function App() {
                     setComposer("Product");
                   }}
                   onDeleteProduct={async (productId) => {
+                    if (blockIfStaff("delete-product")) return;
                     await commitBook(deleteProduct(book, productId));
                     setToast("Moved product to Trash (7 days)");
                   }}
@@ -1418,16 +1555,28 @@ export function App() {
                     setToast("Moved party to Trash (7 days)");
                   }}
                   onDeleteTx={async (txId) => {
+                    if (blockIfStaff("delete-transaction")) return;
                     await commitBook(deleteTransaction(book, txId));
                     setToast("Moved to Trash (recoverable for 7 days)");
                   }}
                   onSelectTx={setSelectedTx}
+                  staffMode={staffMode}
+                  onSaveClosing={async (closing) => {
+                    await commitBook({
+                      ...book,
+                      rev: book.rev + 1,
+                      updatedAt: new Date().toISOString(),
+                      dailyClosings: [closing, ...(book.dailyClosings || [])],
+                    });
+                    setToast("Daily closing saved");
+                  }}
                 />
               ) : tab === "Settings" ? (
                 <SettingsPage
                   book={book}
                   books={books}
                   session={session}
+                  accountEmail={activeEmail}
                   trashCount={trashCount}
                   pinRecord={pinRecord}
                   subRecord={subRecord}
@@ -1451,7 +1600,16 @@ export function App() {
                   }}
                   onLockNow={() => setPinUnlocked(false)}
                   onOpenPlans={() => setShowPlans(true)}
-                  onOpenAdmin={() => setShowAdmin(true)}
+                  onOpenAdmin={() => {
+                    if (blockIfStaff("admin")) return;
+                    setShowAdmin(true);
+                  }}
+                  staffMode={staffMode}
+                  onToggleStaffMode={(next) => {
+                    setStaffMode(next);
+                    persistStaffMode(next);
+                    setToast(next ? "Staff mode turned on" : "Staff mode turned off");
+                  }}
                 />
               ) : tab === "Support" ? (
                 <SupportPage
@@ -1473,22 +1631,10 @@ export function App() {
                 <AboutPage />
               )}
             </Suspense>
+            </>
           )}
         </main>
       </div>
-
-      {!composer && !selectedTx && !showTrash && !showMore && !showTour && !showPlans && (
-        <button
-          type="button"
-          className="mobile-fab"
-          aria-label="New sale"
-          title="New sale"
-          onClick={() => openComposer("Sale")}
-        >
-          <Plus size={17} />
-          <span>New sale</span>
-        </button>
-      )}
 
       <nav className="mobile-dock" aria-label="Mobile navigation">
         {MOBILE_PRIMARY_TABS.map((t) => (
@@ -1617,7 +1763,7 @@ export function App() {
                   {subStatus.state === "active-paid" ? "Folio Pro" : "Upgrade"}
                 </button>
               )}
-              {isAdminEmail(activeEmail) && (
+              {Boolean(subRecord.isAdmin) && (
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -1705,6 +1851,7 @@ export function App() {
           <Suspense fallback={<AppLoader compact label="Opening form…" />}>
             <Composer
               mode={composer}
+              staffMode={staffMode}
               book={composer === "NewBusiness" ? undefined : book}
               editProduct={editingProduct}
               editParty={editingParty}
@@ -1792,6 +1939,7 @@ export function App() {
           <Suspense fallback={<AppLoader compact label="Loading invoice…" />}>
             <TxDetail
               profile={book.profile}
+              staffMode={staffMode}
             parties={book.parties}
             tx={
               book.transactions.find((t) => t.id === selectedTx.id) || selectedTx
@@ -1821,10 +1969,15 @@ export function App() {
               await commitBook(next);
               setSelectedTx(next.transactions[0]);
             }}
-            onReturnSale={async (txId) => {
-              const next = returnSale(book, txId);
+            onReturnSale={async (txId, options) => {
+              const next = returnSale(book, txId, options);
               await commitBook(next);
               setSelectedTx(next.transactions.find((t) => t.id === txId) || null);
+              if (options?.mode === "credit") {
+                setToast("Returned & kept as customer store credit");
+              } else {
+                setToast("Returned & restocked");
+              }
             }}
             onEditTx={(tx) => {
               setSelectedTx(null);
@@ -1842,12 +1995,222 @@ export function App() {
               );
             }}
             onDeleteTx={async (txId) => {
+              if (blockIfStaff("delete-transaction")) return;
               await commitBook(deleteTransaction(book, txId));
               setSelectedTx(null);
               setToast("Moved to Trash (recoverable for 7 days)");
             }}
             />
           </Suspense>
+        </Sheet>
+      )}
+
+      {showConflicts && (book.syncConflicts?.length || 0) > 0 && (
+        <Sheet
+          title="Review sync updates"
+          onClose={() => setShowConflicts(false)}
+        >
+          <div className="stack" style={{ gap: 12 }}>
+            <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+              Both versions were kept safe. Choose what to keep for each item.
+            </p>
+            {book.syncConflicts!.map((c) => {
+              const hasBoth = Boolean(c.localRecord && c.remoteRecord);
+              const isRemoteOnly = !c.localRecord && Boolean(c.remoteRecord);
+              const isLegacyDelete = c.kind === "legacy-delete";
+              return (
+                <div
+                  key={c.id}
+                  className="surface stack"
+                  style={{ padding: 14, borderRadius: 16, gap: 10 }}
+                >
+                  <strong style={{ fontSize: 13.5 }}>{c.summary}</strong>
+                  {(Boolean(c.localRecord) || Boolean(c.remoteRecord)) && (
+                    <div
+                      className="form-grid"
+                      style={{ gap: 8, fontSize: 12.5 }}
+                    >
+                      {Boolean(c.localRecord) && (() => {
+                        const rec = c.localRecord as Record<string, unknown>;
+                        return (
+                          <div
+                            style={{
+                              padding: "8px 10px",
+                              borderRadius: 10,
+                              background: "var(--bg)",
+                              border: "1px solid var(--line)",
+                            }}
+                          >
+                            <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>
+                              This device
+                            </div>
+                            {c.entityType === "transaction" ? (
+                              <div>
+                                <strong>{String(rec.number || "")}</strong> ·{" "}
+                                {String(rec.partyName || "Walk-in")}
+                                <div className="muted">
+                                  {String(rec.date || "")} ·{" "}
+                                  {formatMoney(Number(rec.totalMinor || 0), book.profile.currency)}
+                                </div>
+                              </div>
+                            ) : c.entityType === "product" ? (
+                              <div>
+                                <strong>{String(rec.name || "")}</strong>
+                                <div className="muted">
+                                  {formatMoney(Number(rec.priceMinor || 0), book.profile.currency)} · Stock {String(rec.stock ?? 0)}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <strong>{String(rec.name || "")}</strong>
+                                {rec.phone ? <div className="muted">{String(rec.phone)}</div> : null}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {Boolean(c.remoteRecord) && (() => {
+                        const rec = c.remoteRecord as Record<string, unknown>;
+                        return (
+                          <div
+                            style={{
+                              padding: "8px 10px",
+                              borderRadius: 10,
+                              background: "var(--bg)",
+                              border: "1px solid var(--line)",
+                            }}
+                          >
+                            <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>
+                              Other device
+                            </div>
+                            {c.entityType === "transaction" ? (
+                              <div>
+                                <strong>{String(rec.number || "")}</strong> ·{" "}
+                                {String(rec.partyName || "Walk-in")}
+                                <div className="muted">
+                                  {String(rec.date || "")} ·{" "}
+                                  {formatMoney(Number(rec.totalMinor || 0), book.profile.currency)}
+                                </div>
+                              </div>
+                            ) : c.entityType === "product" ? (
+                              <div>
+                                <strong>{String(rec.name || "")}</strong>
+                                <div className="muted">
+                                  {formatMoney(Number(rec.priceMinor || 0), book.profile.currency)} · Stock {String(rec.stock ?? 0)}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <strong>{String(rec.name || "")}</strong>
+                                {rec.phone ? <div className="muted">{String(rec.phone)}</div> : null}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+                  <div className="strip">
+                    {hasBoth ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          style={{ minHeight: 44 }}
+                          onClick={() =>
+                            void commitBook(
+                              resolveSyncConflict(book, c.id, "local"),
+                            )
+                          }
+                        >
+                          Keep this device
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ minHeight: 44 }}
+                          onClick={() =>
+                            void commitBook(
+                              resolveSyncConflict(book, c.id, "remote"),
+                            )
+                          }
+                        >
+                          Keep other device
+                        </button>
+                      </>
+                    ) : isRemoteOnly ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          style={{ minHeight: 44 }}
+                          onClick={() =>
+                            void commitBook(
+                              resolveSyncConflict(book, c.id, "remote"),
+                            )
+                          }
+                        >
+                          Keep entry
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          style={{ minHeight: 44 }}
+                          onClick={() =>
+                            void commitBook(
+                              resolveSyncConflict(book, c.id, "dismiss"),
+                            )
+                          }
+                        >
+                          Discard
+                        </button>
+                      </>
+                    ) : isLegacyDelete ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          style={{ minHeight: 44 }}
+                          onClick={() =>
+                            void commitBook(
+                              resolveSyncConflict(book, c.id, "local"),
+                            )
+                          }
+                        >
+                          Keep
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          style={{ minHeight: 44 }}
+                          onClick={() =>
+                            void commitBook(
+                              resolveSyncConflict(book, c.id, "remote"),
+                            )
+                          }
+                        >
+                          Delete
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ minHeight: 44 }}
+                        onClick={() =>
+                          void commitBook(
+                            resolveSyncConflict(book, c.id, "dismiss"),
+                          )
+                        }
+                      >
+                        OK, got it
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </Sheet>
       )}
 
@@ -1861,9 +2224,11 @@ export function App() {
                 setToast("Restored from Trash");
               }}
               onDeleteForever={async (trashId) => {
+                if (blockIfStaff("delete-trash-item")) return;
                 await commitBook(permanentlyDeleteTrash(book, trashId));
               }}
               onEmptyTrash={async () => {
+                if (blockIfStaff("empty-trash")) return;
                 await commitBook(emptyTrash(book));
                 setToast("Trash emptied");
               }}

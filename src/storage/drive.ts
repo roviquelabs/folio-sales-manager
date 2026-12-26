@@ -1,4 +1,5 @@
-import type { LedgerBook } from "../core/types.ts";
+import { CURRENT_BOOK_VERSION, type LedgerBook } from "../core/types.ts";
+import { mergeBooks, mergeLegacyV1Book } from "../core/sync.ts";
 import { decodeCompact, encodeCompact } from "./compact.ts";
 
 type GIS = {
@@ -29,7 +30,11 @@ export type DriveFileMeta = {
   size?: string;
   appProperties?: {
     bookId?: string;
+    bookIdV2?: string;
+    syncFormat?: string;
+    syncEpoch?: string;
     rev?: string;
+    schemaVersion?: string;
     title?: string;
     updatedAt?: string;
   };
@@ -57,6 +62,7 @@ export const googleConfigured = !!CLIENT_ID;
 
 export const DRIVE_BACKUP_FOLDER = "Folio Sales Manager Backup";
 export const DRIVE_FILE_PREFIX = "Folio Sales Manager Backup - ";
+export const DRIVE_V2_FILE_PREFIX = "Folio Sync v2 - ";
 
 function sanitizeDrivePart(text: string): string {
   return text
@@ -73,10 +79,19 @@ export function canonicalDriveName(bookId: string, businessName?: string): strin
     : `${DRIVE_FILE_PREFIX}${bookId}.lgz`;
 }
 
+export function canonicalV2DriveName(bookId: string, businessName?: string): string {
+  const cleanName = businessName ? sanitizeDrivePart(businessName) : "";
+  return cleanName
+    ? `${DRIVE_V2_FILE_PREFIX}${cleanName} (${bookId}).lgz`
+    : `${DRIVE_V2_FILE_PREFIX}${bookId}.lgz`;
+}
+
 export function isFolioBackupFileName(name: string): boolean {
   return (
     name.endsWith(".lgz") &&
-    (name.startsWith(DRIVE_FILE_PREFIX) || name.startsWith("ledgerly-"))
+    (name.startsWith(DRIVE_V2_FILE_PREFIX) ||
+      name.startsWith(DRIVE_FILE_PREFIX) ||
+      name.startsWith("ledgerly-"))
   );
 }
 
@@ -233,16 +248,22 @@ export const googleDrive: DriveTransport = {
       pageToken = data.nextPageToken || "";
     } while (pageToken);
     return out.filter(
-      (f) => Boolean(f.appProperties?.bookId) || isFolioBackupFileName(f.name),
+      (f) =>
+        Boolean(f.appProperties?.bookIdV2) ||
+        Boolean(f.appProperties?.bookId) ||
+        isFolioBackupFileName(f.name),
     );
   },
 
   async upsertFile(token, book, bytes, existingFileId) {
     const meta: Record<string, unknown> = {
-      name: canonicalDriveName(book.id, book.profile.name),
+      name: canonicalV2DriveName(book.id, book.profile.name),
       appProperties: {
-        bookId: book.id,
+        bookIdV2: book.id,
+        syncFormat: "2",
+        syncEpoch: String(book.syncEpoch || 0),
         rev: String(book.rev),
+        schemaVersion: String(book.version || CURRENT_BOOK_VERSION),
         title: book.profile.name.slice(0, 80),
         updatedAt: book.updatedAt,
       },
@@ -268,36 +289,101 @@ export const googleDrive: DriveTransport = {
   },
 };
 
+function isV2SyncFile(f: DriveFileMeta, bookId: string): boolean {
+  if (f.appProperties?.bookIdV2 === bookId) return true;
+  if (f.appProperties?.syncFormat === "2" && f.name.includes(`(${bookId})`)) return true;
+  if (f.name.startsWith(DRIVE_V2_FILE_PREFIX) && f.name.includes(`(${bookId})`)) return true;
+  return false;
+}
+
+function isLegacyV1File(f: DriveFileMeta, bookId: string): boolean {
+  if (isV2SyncFile(f, bookId)) return false;
+  if (f.appProperties?.bookId === bookId) return true;
+  if (f.name === canonicalDriveName(bookId)) return true;
+  if (f.name.startsWith(DRIVE_FILE_PREFIX) && f.name.includes(`(${bookId})`)) return true;
+  return false;
+}
+
 export async function syncBookNow(
   local: LedgerBook,
   token: string,
   cloud: DriveTransport = googleDrive,
   knownFileId?: string,
-): Promise<{ book: LedgerBook; fileId: string; direction: "pushed" | "pulled" | "unchanged" }> {
+): Promise<{
+  book: LedgerBook;
+  fileId: string;
+  direction: "pushed" | "pulled" | "merged" | "unchanged";
+}> {
   const files = await cloud.listFiles(token);
-  const existing =
-    (knownFileId && files.find((f) => f.id === knownFileId)) ||
-    files.find(
-      (f) =>
-        f.appProperties?.bookId === local.id ||
-        f.name === canonicalDriveName(local.id, local.profile.name) ||
-        f.name === canonicalDriveName(local.id),
-    );
+  const v2Files = files
+    .filter((f) => isV2SyncFile(f, local.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const legacyFiles = files.filter((f) => isLegacyV1File(f, local.id));
 
-  if (existing) {
-    const remoteRev = Number(existing.appProperties?.rev || "0");
-    if (remoteRev > local.rev) {
-      const [remote] = await decodeCompact(await cloud.downloadBytes(token, existing.id));
-      return { book: remote, fileId: existing.id, direction: "pulled" };
-    }
-    if (remoteRev === local.rev) {
-      return { book: local, fileId: existing.id, direction: "unchanged" };
+  // Protect against future unknown schema versions on any matching file
+  for (const f of [...v2Files, ...legacyFiles]) {
+    const remoteSchema = Number(f.appProperties?.schemaVersion || "1");
+    if (remoteSchema > CURRENT_BOOK_VERSION) {
+      throw Error(
+        `This book was updated by a newer version of Folio (schema v${remoteSchema}). Please update this app before syncing.`,
+      );
     }
   }
 
-  const encoded = await encodeCompact([local]);
-  const saved = await cloud.upsertFile(token, local, encoded, existing?.id);
-  return { book: local, fileId: saved.id, direction: "pushed" };
+  let working = local;
+  let mergedAny = false;
+
+  // Merge ALL matching v2 sync files (handles simultaneous creation on two upgraded devices)
+  for (const vf of v2Files) {
+    const [remote] = await decodeCompact(await cloud.downloadBytes(token, vf.id));
+    const res = mergeBooks(working, remote);
+    working = res.book;
+    if (res.changed) mergedAny = true;
+  }
+
+  // Safely read legacy v1 files without EVER overwriting them
+  for (const lf of legacyFiles) {
+    const lfRev = Number(lf.appProperties?.rev || "0");
+    const lfUpdated = lf.appProperties?.updatedAt || lf.modifiedTime || "";
+    const cursor = working.legacySyncCursor;
+    const alreadySeen =
+      cursor &&
+      cursor.fileId === lf.id &&
+      cursor.rev === lfRev &&
+      (!lfUpdated || cursor.updatedAt === lfUpdated);
+    if (alreadySeen) continue;
+
+    const [rawV1] = await decodeCompact(await cloud.downloadBytes(token, lf.id), "", {
+      skipMigration: true,
+    });
+    const res = mergeLegacyV1Book(working, rawV1, {
+      fileId: lf.id,
+      rev: lfRev,
+      updatedAt: lfUpdated,
+    });
+    working = res.book;
+    if (res.changed) mergedAny = true;
+  }
+
+  const canonical =
+    v2Files[0] ||
+    (knownFileId && v2Files.find((f) => f.id === knownFileId)) ||
+    undefined;
+
+  const remoteRev = canonical ? Number(canonical.appProperties?.rev || "0") : 0;
+  const shouldPush = !canonical || mergedAny || working.rev > remoteRev || v2Files.length > 1;
+
+  if (!shouldPush && canonical) {
+    return { book: working, fileId: canonical.id, direction: "unchanged" };
+  }
+
+  const encoded = await encodeCompact([working]);
+  const saved = await cloud.upsertFile(token, working, encoded, canonical?.id);
+  return {
+    book: working,
+    fileId: saved.id,
+    direction: mergedAny ? "merged" : "pushed",
+  };
 }
 
 export async function syncAllFromDrive(
@@ -310,26 +396,40 @@ export async function syncAllFromDrive(
   const fileIds: Record<string, string> = {};
 
   for (const f of files) {
+    const remoteSchema = Number(f.appProperties?.schemaVersion || "1");
+    if (remoteSchema > CURRENT_BOOK_VERSION) {
+      throw Error(
+        `A backup in Google Drive uses a newer format (schema v${remoteSchema}). Please update Folio before syncing.`,
+      );
+    }
     const bytes = await cloud.downloadBytes(token, f.id);
     const [remote] = await decodeCompact(bytes);
-    fileIds[remote.id] = f.id;
     const local = byId.get(remote.id);
-    if (!local || remote.rev > local.rev) {
+    if (!local) {
       byId.set(remote.id, remote);
-    } else if (local.rev > remote.rev) {
-      const encoded = await encodeCompact([local]);
-      const updated = await cloud.upsertFile(token, local, encoded, f.id);
-      fileIds[local.id] = updated.id;
+      fileIds[remote.id] = f.id;
+    } else if (f.appProperties?.bookIdV2 === remote.id || f.name.startsWith(DRIVE_V2_FILE_PREFIX)) {
+      const merged = mergeBooks(local, remote);
+      byId.set(remote.id, merged.book);
+      if (!fileIds[remote.id] || f.id < fileIds[remote.id]) {
+        fileIds[remote.id] = f.id;
+      }
+    } else {
+      const res = mergeLegacyV1Book(local, remote, {
+        fileId: f.id,
+        rev: Number(f.appProperties?.rev || remote.rev || 0),
+        updatedAt: f.appProperties?.updatedAt || f.modifiedTime || remote.updatedAt,
+      });
+      byId.set(remote.id, res.book);
     }
   }
 
-  // Push any local-only books created offline before sign-in
-  for (const local of localBooks) {
-    if (!fileIds[local.id]) {
-      const encoded = await encodeCompact([local]);
-      const created = await cloud.upsertFile(token, local, encoded);
-      fileIds[local.id] = created.id;
-    }
+  // Push all merged/local-only books to their v2 sync files
+  for (const book of byId.values()) {
+    const existingV2Id = fileIds[book.id];
+    const encoded = await encodeCompact([book]);
+    const saved = await cloud.upsertFile(token, book, encoded, existingV2Id);
+    fileIds[book.id] = saved.id;
   }
 
   return { books: [...byId.values()], fileIds };

@@ -230,34 +230,35 @@ try {
   await page.getByText("CUST-AAR-02").first().waitFor();
   await page.getByRole("group", { name: "Sales view" }).getByRole("button", { name: "Sales" }).click();
 
-  await page.locator(".row-item", { hasText: "INV-0001" }).first().click();
+  const inv1Re = /INV-(?:[A-Z0-9]{2,6}-)?0001/;
+  await page.locator(".row-item", { hasText: inv1Re }).first().click();
   await btn("Edit sale");
   await page.locator('[role="dialog"]').getByLabel("Notes").fill("Updated invoice note");
   await btn("Update sale");
-  await page.locator(".row-item", { hasText: "INV-0001" }).first().click();
+  await page.locator(".row-item", { hasText: inv1Re }).first().click();
   await page.getByText(/Updated invoice note/).waitFor();
   await btn("Delete sale");
   await btn("Confirm move to Trash");
-  await page.getByText(/INV-0001 · Aarav Sharma/).first().waitFor({ state: "detached" });
+  await page.getByText(/INV-(?:[A-Z0-9]{2,6}-)?0001 · Aarav Sharma/).first().waitFor({ state: "detached" });
   await page.getByRole("button", { name: /Trash \(/ }).click();
   await page.getByText("7d left").first().waitFor();
   await page.getByRole("button", { name: "Restore" }).first().click();
   await btn("Close");
-  await page.getByText(/INV-0001 · Aarav Sharma/).first().waitFor();
+  await page.getByText(/INV-(?:[A-Z0-9]{2,6}-)?0001 · Aarav Sharma/).first().waitFor();
 
   // Slide-left to reveal Delete on a Sale row, delete to Trash, and restore
-  const swipeBox = await page.locator(".swipe-content", { hasText: "INV-0001" }).first().boundingBox();
+  const swipeBox = await page.locator(".swipe-content", { hasText: inv1Re }).first().boundingBox();
   assert.ok(swipeBox);
   await page.mouse.move(swipeBox.x + swipeBox.width - 40, swipeBox.y + swipeBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(swipeBox.x + swipeBox.width - 140, swipeBox.y + swipeBox.height / 2, { steps: 6 });
   await page.mouse.up();
-  await page.getByRole("button", { name: "Slide delete INV-0001" }).click();
-  await page.getByText(/INV-0001 · Aarav Sharma/).first().waitFor({ state: "detached" });
+  await page.getByRole("button", { name: /Slide delete INV-(?:[A-Z0-9]{2,6}-)?0001/ }).click();
+  await page.getByText(/INV-(?:[A-Z0-9]{2,6}-)?0001 · Aarav Sharma/).first().waitFor({ state: "detached" });
   await page.getByRole("button", { name: /Trash \(/ }).click();
   await page.getByRole("button", { name: "Restore" }).first().click();
   await btn("Close");
-  await page.getByText(/INV-0001 · Aarav Sharma/).first().waitFor();
+  await page.getByText(/INV-(?:[A-Z0-9]{2,6}-)?0001 · Aarav Sharma/).first().waitFor();
 
   // Settings: Subscription & Plan (7-day trial, 1 Month ₹199, 1 Year ₹1,499) + SaaS Upgrade Modal + Language + PIN + Backup
   await btn("Settings");

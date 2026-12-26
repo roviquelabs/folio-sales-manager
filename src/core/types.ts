@@ -27,6 +27,7 @@ export type BusinessProfile = {
   currency: string;
   taxEnabled: boolean;
   taxId?: string;
+  defaultLowStock?: number;
   ownerName?: string;
   phone?: string;
   address?: string;
@@ -48,6 +49,7 @@ export type Product = {
   priceMinor: number;
   taxRate: number;
   stock: number;
+  openingStock?: number;
   minStock: number;
   trackStock?: boolean;
   updatedAt: string;
@@ -84,6 +86,68 @@ export type OrderLine = {
 export type TxType = "Sale" | "Order" | "Purchase" | "Expense" | "Payment";
 export type TxStatus = "Paid" | "Partial" | "Credit" | "Unbilled" | "Returned";
 
+export type PaymentAllocation = {
+  txId: string;
+  amountMinor: number;
+};
+
+export type PaymentKind = "Payment" | "Refund" | "CreditApply" | "CreditRefund";
+
+export type ReturnSettlement = {
+  mode: "refund" | "credit";
+  amountMinor: number;
+  account?: Wallet;
+  paymentTxId?: string;
+  settledAt: string;
+};
+
+export type UnmatchedPayment = {
+  paymentId: string;
+  number: string;
+  date: string;
+  amountMinor: number;
+  account: Wallet;
+  partyId?: string;
+  partyName?: string;
+  note?: string;
+  reason: string;
+};
+
+export type BalanceSnapshot = {
+  walletBalances: Record<Wallet, number>;
+  cashTotalMinor: number;
+  receivableMinor: number;
+  payableMinor: number;
+};
+
+export type BalanceDifference = {
+  field: string;
+  beforeMinor: number;
+  afterMinor: number;
+  reason: string;
+};
+
+export type CostFlag = {
+  productId: string;
+  productName: string;
+  reason: string;
+  txId?: string;
+  txNumber?: string;
+};
+
+export type MigrationReport = {
+  fromVersion: number;
+  toVersion: number;
+  migratedAt: string;
+  before: BalanceSnapshot;
+  after: BalanceSnapshot;
+  differences: BalanceDifference[];
+  unmatchedPayments: UnmatchedPayment[];
+  migratedPaymentCount: number;
+  migratedTrashPaymentCount: number;
+  costFlags: CostFlag[];
+};
+
 export type Transaction = {
   id: string;
   number: string;
@@ -105,6 +169,11 @@ export type Transaction = {
   subtotalMinor: number;
   totalMinor: number;
   paidMinor: number;
+  initialPaidMinor?: number;
+  creditAppliedMinor?: number;
+  paymentKind?: PaymentKind;
+  allocations?: PaymentAllocation[];
+  returnSettlement?: ReturnSettlement;
   cogsMinor: number;
   account: Wallet;
   category?: string;
@@ -140,14 +209,79 @@ export type TrashEntry =
       relatedPayments?: Transaction[];
     };
 
-export type LedgerBook = {
+export type SyncTombstone = {
   id: string;
-  version: 1;
+  kind: "product" | "party" | "transaction";
+  deletedAt: string;
+};
+
+export type SyncConflictKind =
+  | "edit-conflict"
+  | "duplicate-number"
+  | "overpayment"
+  | "credit-overdraft"
+  | "restore-review"
+  | "legacy-edit"
+  | "legacy-delete";
+
+export type SyncConflict = {
+  id: string;
+  kind: SyncConflictKind;
+  entityType: "product" | "party" | "transaction";
+  entityId: string;
+  summary: string;
+  localRecord?: unknown;
+  remoteRecord?: unknown;
+  createdAt: string;
+};
+
+export type StockAdjustment = {
+  id: string;
+  productId: string;
+  delta: number;
+  note?: string;
+  createdAt: string;
+};
+
+export type DailyClosing = {
+  id: string;
+  date: string;
+  expectedCashMinor: number;
+  countedCashMinor: number;
+  expectedUpiMinor: number;
+  countedUpiMinor: number;
+  note?: string;
+  createdAt: string;
+};
+
+export type LegacySyncCursor = {
+  fileId: string;
   rev: number;
   updatedAt: string;
+  txIds: string[];
+};
+
+export const CURRENT_BOOK_VERSION = 2;
+
+export type LedgerBook = {
+  id: string;
+  version: 1 | 2;
+  rev: number;
+  updatedAt: string;
+  deviceId?: string;
+  syncEpoch?: number;
   profile: BusinessProfile;
   products: Product[];
   parties: Party[];
   transactions: Transaction[];
+  stockAdjustments?: StockAdjustment[];
   trash?: TrashEntry[];
+  tombstones?: SyncTombstone[];
+  syncConflicts?: SyncConflict[];
+  resolvedConflictIds?: string[];
+  dailyClosings?: DailyClosing[];
+  legacySyncCursor?: LegacySyncCursor;
+  counters?: Record<string, number>;
+  migrationReport?: MigrationReport;
+  costFlags?: CostFlag[];
 };

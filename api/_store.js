@@ -1,12 +1,24 @@
 import crypto from "node:crypto";
 import { signLicenseCode } from "./_cashfree.js";
 
-export const BUILTIN_OWNER_EMAILS = [
-  "khatrimkashif@gmail.com",
-  "roviquelabs@gmail.com",
-];
+const LEGACY_USERS_KEY = "folio:saas:users:v1";
+const USER_INDEX_KEY = "folio:saas:user_index";
+const USER_KEY_PREFIX = "folio:saas:user:";
 
-const USERS_KEY = "folio:saas:users:v1";
+export class StoreUnavailableError extends Error {
+  constructor(message = "Database is temporarily unavailable. Please try again.") {
+    super(message);
+    this.name = "StoreUnavailableError";
+    this.status = 503;
+  }
+}
+
+function isProductionEnv() {
+  return (
+    process.env.NODE_ENV === "production" ||
+    process.env.VERCEL_ENV === "production"
+  );
+}
 
 function parseEmailList(raw) {
   return String(raw || "")
@@ -15,10 +27,14 @@ function parseEmailList(raw) {
     .filter((e) => e.includes("@"));
 }
 
+export function getOwnerEmails() {
+  return Array.from(new Set(parseEmailList(process.env.OWNER_EMAILS)));
+}
+
 export function getAdminEmails() {
   return Array.from(
     new Set([
-      ...BUILTIN_OWNER_EMAILS,
+      ...getOwnerEmails(),
       ...parseEmailList(process.env.ADMIN_EMAILS),
     ]),
   );
@@ -27,7 +43,7 @@ export function getAdminEmails() {
 export function getWhitelistLifetimeEmails() {
   return Array.from(
     new Set([
-      ...BUILTIN_OWNER_EMAILS,
+      ...getOwnerEmails(),
       ...parseEmailList(process.env.LIFETIME_FREE_EMAILS),
       ...parseEmailList(process.env.VITE_LIFETIME_FREE_EMAILS),
     ]),
@@ -39,7 +55,9 @@ function getKvConfig() {
     process.env.KV_REST_API_URL ||
     process.env.UPSTASH_REDIS_REST_URL ||
     ""
-  ).trim();
+  )
+    .trim()
+    .replace(/\/+$/, "");
   const token = (
     process.env.KV_REST_API_TOKEN ||
     process.env.UPSTASH_REDIS_REST_TOKEN ||
@@ -56,44 +74,37 @@ function getMemoryStore() {
   return g.__folioUsersMap;
 }
 
-async function readStoredUsersMap() {
-  const kv = getKvConfig();
-  if (kv.configured) {
-    try {
-      const res = await fetch(`${kv.url}/get/${encodeURIComponent(USERS_KEY)}`, {
-        headers: { Authorization: `Bearer ${kv.token}` },
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.result) {
-          const parsed = JSON.parse(data.result);
-          if (parsed && typeof parsed === "object") {
-            return { map: new Map(Object.entries(parsed)), persistence: "kv" };
-          }
-        }
-        return { map: new Map(), persistence: "kv" };
-      }
-    } catch {
-      // Fall back to in-memory map if KV is temporarily unreachable
-    }
-  }
-  return { map: getMemoryStore(), persistence: "memory" };
+function userKey(email) {
+  return `${USER_KEY_PREFIX}${email}`;
 }
 
-async function writeStoredUsersMap(map) {
-  const mem = getMemoryStore();
-  for (const [k, v] of map.entries()) mem.set(k, v);
-  for (const k of [...mem.keys()]) {
-    if (!map.has(k)) mem.delete(k);
-  }
-
-  const kv = getKvConfig();
-  if (!kv.configured) return "memory";
-
+async function kvGet(kv, key) {
+  let res;
   try {
-    const serialized = JSON.stringify(Object.fromEntries(map.entries()));
-    await fetch(`${kv.url}/set/${encodeURIComponent(USERS_KEY)}`, {
+    res = await fetch(`${kv.url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${kv.token}` },
+      cache: "no-store",
+    });
+  } catch {
+    throw new StoreUnavailableError("Database read failed. Please try again.");
+  }
+  if (!res.ok) {
+    throw new StoreUnavailableError("Database read failed. Please try again.");
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new StoreUnavailableError("Database read failed. Please try again.");
+  }
+  return data?.result ?? null;
+}
+
+async function kvSet(kv, key, value) {
+  let res;
+  try {
+    const serialized = typeof value === "string" ? value : JSON.stringify(value);
+    res = await fetch(`${kv.url}/set/${encodeURIComponent(key)}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${kv.token}`,
@@ -101,15 +112,160 @@ async function writeStoredUsersMap(map) {
       },
       body: JSON.stringify(serialized),
     });
-    return "kv";
   } catch {
-    return "memory";
+    throw new StoreUnavailableError("Database write failed. Please try again.");
+  }
+  if (!res.ok) {
+    throw new StoreUnavailableError("Database write failed. Please try again.");
   }
 }
 
+async function kvDel(kv, key) {
+  let res;
+  try {
+    res = await fetch(`${kv.url}/del/${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${kv.token}` },
+    });
+  } catch {
+    throw new StoreUnavailableError("Database delete failed. Please try again.");
+  }
+  if (!res.ok) {
+    throw new StoreUnavailableError("Database delete failed. Please try again.");
+  }
+}
+
+function requireKvOrMemory() {
+  const kv = getKvConfig();
+  if (!kv.configured && isProductionEnv()) {
+    throw new StoreUnavailableError(
+      "Database is not configured for production.",
+    );
+  }
+  return kv;
+}
+
+function parseJsonObject(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    throw new StoreUnavailableError("Database record could not be read.");
+  }
+}
+
+function parseIndex(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return Array.isArray(parsed)
+      ? Array.from(new Set(parsed.map((e) => String(e).trim().toLowerCase()).filter(Boolean)))
+      : [];
+  } catch {
+    throw new StoreUnavailableError("Database index could not be read.");
+  }
+}
+
+/**
+ * Loads the index of emails. If the new per-user index does not exist yet,
+ * performs a one-time lazy read migration from the legacy single-blob key
+ * WITHOUT deleting the legacy blob (safe rollback).
+ */
+async function ensureKvIndex(kv) {
+  const rawIndex = await kvGet(kv, USER_INDEX_KEY);
+  const existingIndex = parseIndex(rawIndex);
+  if (existingIndex !== null) return existingIndex;
+
+  const rawLegacy = await kvGet(kv, LEGACY_USERS_KEY);
+  const legacyObj = parseJsonObject(rawLegacy);
+  if (!legacyObj) {
+    return [];
+  }
+
+  const emails = [];
+  for (const [emailKey, rec] of Object.entries(legacyObj)) {
+    const clean = String(emailKey || "").trim().toLowerCase();
+    if (!clean || !clean.includes("@") || !rec || typeof rec !== "object") continue;
+    await kvSet(kv, userKey(clean), { ...rec, email: clean });
+    emails.push(clean);
+  }
+  const unique = Array.from(new Set(emails));
+  await kvSet(kv, USER_INDEX_KEY, unique);
+  return unique;
+}
+
+async function readUserRecord(email) {
+  const kv = requireKvOrMemory();
+  if (!kv.configured) {
+    return { user: getMemoryStore().get(email) || null, persistence: "memory" };
+  }
+  const raw = await kvGet(kv, userKey(email));
+  if (raw) {
+    return { user: parseJsonObject(raw), persistence: "kv" };
+  }
+  // If index has not been migrated yet, check legacy blob lazily
+  const rawIndex = await kvGet(kv, USER_INDEX_KEY);
+  if (rawIndex === null) {
+    const index = await ensureKvIndex(kv);
+    if (index.includes(email)) {
+      const migrated = await kvGet(kv, userKey(email));
+      return { user: parseJsonObject(migrated), persistence: "kv" };
+    }
+  }
+  return { user: null, persistence: "kv" };
+}
+
+async function writeUserRecord(email, rec) {
+  const kv = requireKvOrMemory();
+  if (!kv.configured) {
+    getMemoryStore().set(email, rec);
+    return "memory";
+  }
+  const index = await ensureKvIndex(kv);
+  await kvSet(kv, userKey(email), rec);
+  if (!index.includes(email)) {
+    await kvSet(kv, USER_INDEX_KEY, [...index, email]);
+  }
+  return "kv";
+}
+
+async function removeUserRecord(email) {
+  const kv = requireKvOrMemory();
+  if (!kv.configured) {
+    getMemoryStore().delete(email);
+    return "memory";
+  }
+  const index = await ensureKvIndex(kv);
+  await kvDel(kv, userKey(email));
+  if (index.includes(email)) {
+    await kvSet(
+      kv,
+      USER_INDEX_KEY,
+      index.filter((e) => e !== email),
+    );
+  }
+  return "kv";
+}
+
+async function readAllStoredUsers() {
+  const kv = requireKvOrMemory();
+  if (!kv.configured) {
+    return { map: new Map(getMemoryStore().entries()), persistence: "memory" };
+  }
+  const index = await ensureKvIndex(kv);
+  const map = new Map();
+  for (const email of index) {
+    const raw = await kvGet(kv, userKey(email));
+    const parsed = parseJsonObject(raw);
+    if (parsed) map.set(email, parsed);
+  }
+  return { map, persistence: "kv" };
+}
+
 export async function getAllUsers() {
-  const { map, persistence } = await readStoredUsersMap();
-  const owners = new Set(BUILTIN_OWNER_EMAILS);
+  const { map, persistence } = await readAllStoredUsers();
+  const owners = new Set(getOwnerEmails());
   const whitelist = new Set(getWhitelistLifetimeEmails());
   const nowIso = new Date().toISOString();
 
@@ -117,10 +273,10 @@ export async function getAllUsers() {
     if (!map.has(email)) {
       map.set(email, {
         email,
-        name: owners.has(email) ? "Rovique Labs Owner" : "VIP Free Access",
+        name: owners.has(email) ? "Folio Owner" : "VIP Free Access",
         plan: "lifetime",
         source: owners.has(email) ? "owner" : "whitelist",
-        notes: owners.has(email) ? "Creator / Studio Owner" : "Lifetime free env grant",
+        notes: owners.has(email) ? "Owner access" : "Lifetime free env grant",
         createdAt: nowIso,
         updatedAt: nowIso,
       });
@@ -160,8 +316,7 @@ export async function upsertUserRecord({
     throw new Error("Valid email address is required.");
   }
 
-  const { map } = await readStoredUsersMap();
-  const prev = map.get(cleanEmail);
+  const { user: prev } = await readUserRecord(cleanEmail);
   const nowIso = new Date(now).toISOString();
   const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -209,8 +364,7 @@ export async function upsertUserRecord({
     lastSeenAt: prev?.lastSeenAt || nowIso,
   };
 
-  map.set(cleanEmail, next);
-  const persistence = await writeStoredUsersMap(map);
+  const persistence = await writeUserRecord(cleanEmail, next);
 
   let licenseCode;
   if (nextPlan === "lifetime" || nextPlan === "1m" || nextPlan === "1y") {
@@ -232,12 +386,10 @@ export async function upsertUserRecord({
 export async function deleteUserRecord(email) {
   const cleanEmail = String(email || "").trim().toLowerCase();
   if (!cleanEmail) throw new Error("Email is required.");
-  if (BUILTIN_OWNER_EMAILS.includes(cleanEmail)) {
+  if (getOwnerEmails().includes(cleanEmail)) {
     throw new Error("Owner accounts cannot be deleted.");
   }
-  const { map } = await readStoredUsersMap();
-  map.delete(cleanEmail);
-  const persistence = await writeStoredUsersMap(map);
+  const persistence = await removeUserRecord(cleanEmail);
   return { deleted: cleanEmail, persistence };
 }
 
@@ -248,10 +400,10 @@ export async function resolveEntitlement({ email, name, businessName }) {
   }
 
   const whitelist = new Set(getWhitelistLifetimeEmails());
-  const owners = new Set(BUILTIN_OWNER_EMAILS);
-  const { map } = await readStoredUsersMap();
+  const owners = new Set(getOwnerEmails());
+  const { user: prev } = await readUserRecord(cleanEmail);
   const nowIso = new Date().toISOString();
-  let rec = map.get(cleanEmail);
+  let rec = prev;
 
   if (!rec) {
     const isVip = whitelist.has(cleanEmail);
@@ -268,7 +420,7 @@ export async function resolveEntitlement({ email, name, businessName }) {
           : "trial",
       trialStartedAt: nowIso,
       trialEndsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      notes: owners.has(cleanEmail) ? "Creator / Studio Owner" : "",
+      notes: owners.has(cleanEmail) ? "Owner access" : "",
       createdAt: nowIso,
       updatedAt: nowIso,
       lastSeenAt: nowIso,
@@ -284,8 +436,7 @@ export async function resolveEntitlement({ email, name, businessName }) {
     };
   }
 
-  map.set(cleanEmail, rec);
-  await writeStoredUsersMap(map);
+  await writeUserRecord(cleanEmail, rec);
 
   let licenseCode;
   if (rec.plan === "lifetime" || rec.plan === "1m" || rec.plan === "1y") {
@@ -309,32 +460,31 @@ export function verifyAdminPasskey(req) {
     return {
       ok: false,
       status: 503,
-      error:
-        "ADMIN_PORTAL_KEY is not configured in Vercel Environment Variables.",
+      error: "Admin access is not configured.",
     };
   }
 
   const provided = String(req?.headers?.["x-admin-key"] || "").trim();
   if (!provided) {
-    return { ok: false, status: 401, error: "Admin passkey is required." };
+    return { ok: false, status: 401, error: "Admin credentials are required." };
   }
 
   const a = Buffer.from(provided);
   const b = Buffer.from(configuredKey);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return { ok: false, status: 403, error: "Invalid admin passkey." };
+    return { ok: false, status: 403, error: "Invalid admin credentials." };
   }
 
   const adminEmail = String(req?.headers?.["x-admin-email"] || "")
     .trim()
     .toLowerCase();
-  if (adminEmail && !getAdminEmails().includes(adminEmail)) {
-    return {
-      ok: false,
-      status: 403,
-      error: `${adminEmail} is not listed as an admin email.`,
-    };
+  if (!adminEmail || !adminEmail.includes("@")) {
+    return { ok: false, status: 401, error: "Admin email is required." };
+  }
+  const admins = getAdminEmails();
+  if (!admins.includes(adminEmail)) {
+    return { ok: false, status: 403, error: "Access denied." };
   }
 
-  return { ok: true };
+  return { ok: true, adminEmail };
 }
