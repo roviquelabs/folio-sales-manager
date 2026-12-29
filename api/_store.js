@@ -269,7 +269,10 @@ async function removeUserRecord(email) {
 async function readAllStoredUsers() {
   const kv = requireKvOrMemory();
   if (!kv.configured) {
-    return { map: new Map(getMemoryStore().entries()), persistence: "memory" };
+    return {
+      map: new Map([...getMemoryStore()].filter(([, v]) => v)),
+      persistence: "memory",
+    };
   }
   const index = await ensureKvIndex(kv);
   const map = new Map();
@@ -505,4 +508,31 @@ export function verifyAdminPasskey(req) {
   }
 
   return { ok: true, adminEmail };
+}
+
+const ORDER_KEY_PREFIX = "folio:saas:order:";
+
+/** Atomically marks an order as used. Returns false if it was already claimed. */
+export async function claimOrder(orderId) {
+  const kv = requireKvOrMemory();
+  const key = `${ORDER_KEY_PREFIX}${orderId}`;
+  if (!kv.configured) {
+    const store = getMemoryStore();
+    if (store.has(key)) return false;
+    store.set(key, null);
+    return true;
+  }
+  const res = await fetch(`${kv.url}/set/${encodeURIComponent(key)}/1/NX`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${kv.token}` },
+  });
+  if (!res.ok) throw new StoreUnavailableError();
+  return (await res.json()).result === "OK";
+}
+
+export async function releaseOrder(orderId) {
+  const kv = requireKvOrMemory();
+  const key = `${ORDER_KEY_PREFIX}${orderId}`;
+  if (!kv.configured) getMemoryStore().delete(key);
+  else await kvDel(kv, key);
 }
