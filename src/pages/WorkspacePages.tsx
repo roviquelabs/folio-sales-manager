@@ -50,6 +50,7 @@ import {
   type CustomerSort,
 } from "../core/crm.ts";
 import { buildPaymentReminderUrl } from "../core/reports.ts";
+import { filterProductsByStockAndQuery, type StockFilter } from "../core/variants.ts";
 import {
   computeCustomerLedgers,
   getPartyCustomerCode,
@@ -1436,6 +1437,7 @@ export const StockPage = memo(function StockPage({
 }) {
   const ccy = book.profile.currency;
   const [filter, setFilter] = useState("");
+  const [stockFilter, setStockFilter] = useState<StockFilter>("all");
   const deferredFilter = useDeferredValue(filter);
   const [confirmId, setConfirmId] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -1448,15 +1450,10 @@ export const StockPage = memo(function StockPage({
     [book.products],
   );
 
-  const visibleProducts = useMemo(() => {
-    const q = deferredFilter.trim().toLowerCase();
-    if (!q) return book.products;
-    return book.products.filter((p) =>
-      `${p.name} ${p.variant || ""} ${p.sku} ${p.category}`
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [book.products, deferredFilter]);
+  const visibleProducts = useMemo(
+    () => filterProductsByStockAndQuery(book.products, deferredFilter, stockFilter),
+    [book.products, deferredFilter, stockFilter],
+  );
   const pagedProducts = visibleProducts.slice(0, limit);
 
   return (
@@ -1513,6 +1510,28 @@ export const StockPage = memo(function StockPage({
             </label>
           )}
         </div>
+        {book.products.length > 0 && (
+          <div className="strip" style={{ gap: 4 }}>
+            {(
+              [
+                ["all", "All"],
+                ["in_stock", "In stock"],
+                ["low_stock", "Low stock"],
+                ["out_of_stock", "Out of stock"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`btn btn-sm ${stockFilter === id ? "btn-primary" : ""}`}
+                style={{ minHeight: 34, padding: "0 10px", fontSize: 12 }}
+                onClick={() => setStockFilter(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {pagedProducts.length ? (
           <>
             <div className="row-list">

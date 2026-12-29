@@ -446,6 +446,53 @@ export function addOrUpdateProduct(
   };
 }
 
+export function addProductWithVariants(
+  book: LedgerBook,
+  input: {
+    name: string;
+    category: string;
+    unit: string;
+    taxRate?: number;
+    trackStock?: boolean;
+    variants: Array<{
+      variant: string;
+      sku?: string;
+      costMinor: number;
+      priceMinor: number;
+      stock: number;
+      minStock?: number;
+    }>;
+  },
+): LedgerBook {
+  const cleanName = input.name.trim();
+  if (!cleanName) throw Error("Product name is required");
+  if (!input.variants.length) throw Error("Add at least one variant");
+  const defaultMin = Math.max(0, Number(book.profile.defaultLowStock ?? 2));
+  let next = book;
+  for (const v of input.variants) {
+    const cleanVariant = v.variant.trim();
+    if (!cleanVariant) throw Error("Variant name is required");
+    const displayLabel = `${cleanName} ${cleanVariant}`;
+    next = addOrUpdateProduct(next, {
+      name: cleanName,
+      variant: cleanVariant,
+      sku: v.sku?.trim() || generateSku(displayLabel, next.products),
+      category: input.category.trim() || "General",
+      unit: input.unit.trim() || "pcs",
+      costMinor: Math.max(0, v.costMinor),
+      priceMinor: Math.max(0, v.priceMinor),
+      taxRate: Math.max(0, input.taxRate ?? 0),
+      stock: Number(v.stock) || 0,
+      minStock:
+        v.minStock !== undefined && Number.isFinite(Number(v.minStock))
+          ? Math.max(0, Number(v.minStock))
+          : defaultMin,
+      trackStock: input.trackStock !== false,
+    });
+  }
+  return next;
+}
+
 const TRASH_TTL_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 export function activeTrashItems(
