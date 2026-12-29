@@ -848,6 +848,7 @@ export function App() {
       if (document.visibilityState !== "visible" || !navigator.onLine) return;
       if (Date.now() - lastPullAtRef.current < 30_000) return;
       void pullAll(session, session.user.email, true);
+      void runEntitlementSync();
     };
     const refreshTimer = window.setInterval(() => {
       if (!navigator.onLine) return;
@@ -1064,8 +1065,9 @@ export function App() {
             businessName={book.profile.name}
             onActivated={(next) => {
               setSubRecord(next);
-              setToast("Subscription activated");
+              setToast("Pro subscription activated");
             }}
+            onRestoreSubscription={session ? runEntitlementSync : undefined}
             onExportBackup={exportAllEmergencyBackup}
             onSignOut={signOut}
           />

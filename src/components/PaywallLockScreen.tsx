@@ -37,6 +37,7 @@ export function PaywallLockScreen({
   defaultPhone,
   businessName,
   onActivated,
+  onRestoreSubscription,
   onExportBackup,
   onSignOut,
 }: {
@@ -46,6 +47,7 @@ export function PaywallLockScreen({
   defaultPhone?: string;
   businessName: string;
   onActivated: (next: SubscriptionRecord) => void;
+  onRestoreSubscription?: () => Promise<void>;
   onExportBackup: () => Promise<void>;
   onSignOut: () => void;
 }) {
@@ -339,6 +341,28 @@ export function PaywallLockScreen({
             <Download size={14} />
             {exporting ? "Exporting…" : "Export Backup (.lgz)"}
           </button>
+          {onRestoreSubscription && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setErr("");
+                try {
+                  await onRestoreSubscription();
+                  setInfoMsg("Checked subscription status.");
+                } catch (ex) {
+                  setErr((ex as Error).message || "Could not refresh subscription.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <RefreshCw size={13} className={busy ? "spin" : undefined} />
+              Restore Subscription
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm btn-ghost"

@@ -921,3 +921,46 @@ export async function syncAccountEntitlement(options: {
   const res = await syncAccountEntitlementDetailed(options);
   return res.ok ? res.record : null;
 }
+
+export async function cancelActiveSubscription(options: {
+  googleToken: string;
+  record: SubscriptionRecord;
+  cancelUrlOverride?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: true; record: SubscriptionRecord } | { ok: false; error: string }> {
+  const endpoint = (options.cancelUrlOverride ?? DODO_CANCEL_URL).trim();
+  const fetcher = options.fetchImpl || globalThis.fetch;
+  if (!endpoint || !fetcher || !options.googleToken) {
+    return { ok: false, error: "Sign in with Google to cancel your subscription." };
+  }
+  try {
+    const res = await fetcher(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${options.googleToken}`,
+      },
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      cancelled?: boolean;
+      activeUntil?: string;
+      cancelledAt?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.cancelled) {
+      return { ok: false, error: data.error || "Could not cancel subscription." };
+    }
+    const next: SubscriptionRecord = {
+      ...options.record,
+      subscriptionStatus: "cancelled",
+      cancelAtPeriodEnd: true,
+      cancelledAt: data.cancelledAt || new Date().toISOString(),
+      activeUntil: data.activeUntil || options.record.activeUntil,
+      updatedAt: new Date().toISOString(),
+    };
+    saveSubscriptionRecord(next);
+    return { ok: true, record: next };
+  } catch {
+    return { ok: false, error: "Network error while cancelling subscription." };
+  }
+}
