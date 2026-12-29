@@ -371,7 +371,10 @@ try {
   // Mobile responsive check (360x780): top trial pill + NO floating global FAB + 5-tab dock + zero overflow
   await page.setViewportSize({ width: 360, height: 780 });
   await page.locator(".trial-strip").getByText(/days left/).waitFor();
-  assert.equal(await page.locator(".mobile-fab").count(), 0);
+  assert.equal(await page.locator(".mobile-fab").count(), 1);
+  const fabBox = await page.locator(".mobile-fab").boundingBox();
+  const dockBox = await page.locator(".mobile-dock").boundingBox();
+  assert.ok(fabBox && dockBox && fabBox.y + fabBox.height <= dockBox.y, "mobile FAB overlaps dock");
   const dockLabels = await page.locator(".mobile-dock button span").allTextContents();
   assert.deepEqual(dockLabels, ["Home", "Sales", "Purchases", "Stock", "More"]);
   assert.equal(
