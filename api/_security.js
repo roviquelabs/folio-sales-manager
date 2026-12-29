@@ -41,8 +41,29 @@ export function getAllowedOrigins() {
   return Array.from(out);
 }
 
-export function isOriginAllowed(origin) {
+export function isSameOriginRequest(origin, req) {
+  if (!origin || !req?.headers) return false;
+  let originHost = "";
+  try {
+    originHost = new URL(origin).host.toLowerCase();
+  } catch {
+    return false;
+  }
+  const forwardedHost = String(req.headers["x-forwarded-host"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const host = String(req.headers.host || "")
+    .trim()
+    .toLowerCase();
+  return Boolean(
+    originHost && ((forwardedHost && originHost === forwardedHost) || (host && originHost === host)),
+  );
+}
+
+export function isOriginAllowed(origin, req) {
   if (!origin) return false;
+  if (isSameOriginRequest(origin, req)) return true;
   if (getAllowedOrigins().includes(origin)) return true;
   // Electron desktop build serves dist/ on http://127.0.0.1:4179 (or ephemeral port if busy)
   if (ELECTRON_LOOPBACK_RE.test(origin)) return true;
@@ -69,7 +90,7 @@ export function applyStrictCors(req, res) {
   }
 
   if (originHeader) {
-    if (!isOriginAllowed(originHeader)) {
+    if (!isOriginAllowed(originHeader, req)) {
       res.status(403).json({ error: "Request origin is not allowed." });
       return true;
     }
