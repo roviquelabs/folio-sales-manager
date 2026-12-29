@@ -188,23 +188,28 @@ function parseIndex(raw) {
 async function ensureKvIndex(kv) {
   const rawIndex = await kvGet(kv, USER_INDEX_KEY);
   const existingIndex = parseIndex(rawIndex);
-  if (existingIndex !== null) return existingIndex;
+  if (existingIndex !== null && existingIndex.length > 0) return existingIndex;
 
   const rawLegacy = await kvGet(kv, LEGACY_USERS_KEY);
   const legacyObj = parseJsonObject(rawLegacy);
   if (!legacyObj) {
-    return [];
+    return existingIndex ?? [];
   }
 
   const emails = [];
   for (const [emailKey, rec] of Object.entries(legacyObj)) {
     const clean = String(emailKey || "").trim().toLowerCase();
     if (!clean || !clean.includes("@") || !rec || typeof rec !== "object") continue;
-    await kvSet(kv, userKey(clean), { ...rec, email: clean });
+    const existingUser = await kvGet(kv, userKey(clean));
+    if (!existingUser) {
+      await kvSet(kv, userKey(clean), { ...rec, email: clean });
+    }
     emails.push(clean);
   }
   const unique = Array.from(new Set(emails));
-  await kvSet(kv, USER_INDEX_KEY, unique);
+  if (unique.length > 0) {
+    await kvSet(kv, USER_INDEX_KEY, unique);
+  }
   return unique;
 }
 

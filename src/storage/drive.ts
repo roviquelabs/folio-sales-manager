@@ -436,6 +436,8 @@ export async function syncAllFromDrive(
   const files = await cloud.listFiles(token);
   const byId = new Map(localBooks.map((b) => [b.id, b]));
   const fileIds: Record<string, string> = {};
+  const v2ByBookId = new Map<string, DriveFileMeta[]>();
+  const legacyByBookId = new Map<string, DriveFileMeta[]>();
 
   for (const f of files) {
     const remoteSchema = Number(f.appProperties?.schemaVersion || "1");
@@ -444,13 +446,33 @@ export async function syncAllFromDrive(
         `A backup in Google Drive uses a newer format (schema v${remoteSchema}). Please update Folio before syncing.`,
       );
     }
+    const v2Id = f.appProperties?.bookIdV2;
+    const isV2 = Boolean(v2Id) || f.appProperties?.syncFormat === "2" || f.name.startsWith(DRIVE_V2_FILE_PREFIX);
+    if (isV2) {
+      const key = v2Id || localBooks.find((b) => f.name.includes(`(${b.id})`))?.id || "";
+      if (key) {
+        const list = v2ByBookId.get(key) || [];
+        list.push(f);
+        v2ByBookId.set(key, list);
+        continue;
+      }
+    }
+    const legacyId = f.appProperties?.bookId || localBooks.find((b) => f.name.includes(`(${b.id})`))?.id || "";
+    if (legacyId) {
+      const list = legacyByBookId.get(legacyId) || [];
+      list.push(f);
+      legacyByBookId.set(legacyId, list);
+      continue;
+    }
+
+    // Unknown book not yet present locally: download and import
     const bytes = await cloud.downloadBytes(token, f.id);
     const [remote] = await decodeCompact(bytes);
     const local = byId.get(remote.id);
     if (!local) {
       byId.set(remote.id, remote);
-      fileIds[remote.id] = f.id;
-    } else if (f.appProperties?.bookIdV2 === remote.id || f.name.startsWith(DRIVE_V2_FILE_PREFIX)) {
+      if (isV2) fileIds[remote.id] = f.id;
+    } else if (isV2) {
       const merged = mergeBooks(local, remote);
       byId.set(remote.id, merged.book);
       if (!fileIds[remote.id] || f.id < fileIds[remote.id]) {
@@ -466,8 +488,90 @@ export async function syncAllFromDrive(
     }
   }
 
-  // Push all merged/local-only books to their v2 sync files
+  const unchangedIds = new Set<string>();
+  const needsPushIds = new Set<string>();
+
+  for (const [bookId, v2List] of v2ByBookId.entries()) {
+    const sorted = v2List.sort((a, b) => a.id.localeCompare(b.id));
+    const local = byId.get(bookId);
+    const legacyList = legacyByBookId.get(bookId) || [];
+    const single = sorted[0];
+    const singleRev = Number(single.appProperties?.rev || "0");
+    if (
+      local &&
+      sorted.length === 1 &&
+      legacyList.length === 0 &&
+      singleRev === local.rev &&
+      (!single.appProperties?.syncEpoch ||
+        single.appProperties.syncEpoch === String(local.syncEpoch || 0))
+    ) {
+      fileIds[bookId] = single.id;
+      unchangedIds.add(bookId);
+      continue;
+    }
+
+    let working = local;
+    let mergedAny = false;
+    for (const vf of sorted) {
+      const [remote] = await decodeCompact(await cloud.downloadBytes(token, vf.id));
+      if (!working) {
+        working = remote;
+        mergedAny = true;
+      } else {
+        const res = mergeBooks(working, remote);
+        working = res.book;
+        if (res.changed) mergedAny = true;
+      }
+    }
+    if (working) {
+      byId.set(bookId, working);
+      fileIds[bookId] = single.id;
+      if (mergedAny || working.rev > singleRev || sorted.length > 1) {
+        needsPushIds.add(bookId);
+      } else {
+        unchangedIds.add(bookId);
+      }
+    }
+  }
+
+  for (const [bookId, legacyList] of legacyByBookId.entries()) {
+    for (const lf of legacyList) {
+      const local = byId.get(bookId);
+      const lfRev = Number(lf.appProperties?.rev || "0");
+      const lfUpdated = lf.appProperties?.updatedAt || lf.modifiedTime || "";
+      if (
+        local?.legacySyncCursor &&
+        local.legacySyncCursor.fileId === lf.id &&
+        local.legacySyncCursor.rev === lfRev &&
+        (!lfUpdated || local.legacySyncCursor.updatedAt === lfUpdated)
+      ) {
+        continue;
+      }
+      const [rawV1] = await decodeCompact(await cloud.downloadBytes(token, lf.id), "", {
+        skipMigration: true,
+      });
+      if (!local) {
+        const [migrated] = await decodeCompact(await cloud.downloadBytes(token, lf.id));
+        byId.set(bookId, migrated);
+        needsPushIds.add(bookId);
+      } else {
+        const res = mergeLegacyV1Book(local, rawV1, {
+          fileId: lf.id,
+          rev: lfRev,
+          updatedAt: lfUpdated,
+        });
+        byId.set(bookId, res.book);
+        if (res.changed) {
+          needsPushIds.add(bookId);
+          unchangedIds.delete(bookId);
+        }
+      }
+    }
+  }
+
+  // Push only books that are missing in Drive, merged, or newer than Drive
   for (const book of byId.values()) {
+    if (unchangedIds.has(book.id) && !needsPushIds.has(book.id)) continue;
     const existingV2Id = fileIds[book.id];
     const encoded = await encodeCompact([book]);
     const saved = await cloud.upsertFile(token, book, encoded, existingV2Id);

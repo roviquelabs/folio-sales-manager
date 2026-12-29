@@ -65,6 +65,9 @@ export function AdminPortalPage({
   const [passkey, setPasskey] = useState(
     () => sessionStorage.getItem(ADMIN_SESSION_KEY) || "",
   );
+  const [adminEmail, setAdminEmail] = useState(
+    () => signedInEmail || localStorage.getItem("ledgerlyEmail") || "",
+  );
   const [unlocked, setUnlocked] = useState(false);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [stats, setStats] = useState<AdminStats>({
@@ -95,17 +98,19 @@ export function AdminPortalPage({
   >("all");
 
   const headers = useMemo(() => {
+    const emailToUse = (adminEmail || signedInEmail || "").trim().toLowerCase();
     const h: Record<string, string> = {
       "Content-Type": "application/json",
       "x-admin-key": passkey.trim(),
     };
-    if (signedInEmail) h["x-admin-email"] = signedInEmail;
+    if (emailToUse) h["x-admin-email"] = emailToUse;
     return h;
-  }, [passkey, signedInEmail]);
+  }, [passkey, adminEmail, signedInEmail]);
 
   const loadDirectory = useCallback(
-    async (explicitKey?: string) => {
+    async (explicitKey?: string, keepUnlockedOnError = false) => {
       const keyToUse = (explicitKey ?? passkey).trim();
+      const emailToUse = (adminEmail || signedInEmail || "").trim().toLowerCase();
       if (!keyToUse) return;
       setLoading(true);
       setAuthErr("");
@@ -113,7 +118,7 @@ export function AdminPortalPage({
         const res = await fetch(resolveApiUrl("/api/admin-users"), {
           headers: {
             "x-admin-key": keyToUse,
-            ...(signedInEmail ? { "x-admin-email": signedInEmail } : {}),
+            ...(emailToUse ? { "x-admin-email": emailToUse } : {}),
           },
           cache: "no-store",
         });
@@ -130,7 +135,9 @@ export function AdminPortalPage({
           persistence?: "kv" | "memory";
         };
         if (!res.ok) {
-          throw new Error(data.error || "Invalid admin passkey.");
+          const err = new Error(data.error || "Invalid admin passkey.");
+          (err as Error & { status?: number }).status = res.status;
+          throw err;
         }
         sessionStorage.setItem(ADMIN_SESSION_KEY, keyToUse);
         setUsers(data.users || []);
@@ -138,13 +145,16 @@ export function AdminPortalPage({
         if (data.persistence) setPersistence(data.persistence);
         setUnlocked(true);
       } catch (ex) {
-        setAuthErr((ex as Error).message || "Could not load admin portal.");
-        setUnlocked(false);
+        const err = ex as Error & { status?: number };
+        setAuthErr(err.message || "Could not load admin portal.");
+        if (!keepUnlockedOnError || err.status === 401 || err.status === 403) {
+          setUnlocked(false);
+        }
       } finally {
         setLoading(false);
       }
     },
-    [passkey, signedInEmail],
+    [passkey, adminEmail, signedInEmail],
   );
 
   useEffect(() => {
@@ -193,7 +203,7 @@ export function AdminPortalPage({
       }
       setActionMsg(`Updated ${email} → ${plan.toUpperCase()}`);
       onToast(`Updated ${email} to ${plan}`);
-      await loadDirectory();
+      await loadDirectory(undefined, true);
       return true;
     } catch (ex) {
       setAuthErr((ex as Error).message || "Could not update user.");
@@ -298,6 +308,16 @@ export function AdminPortalPage({
           </div>
 
           <form className="stack" style={{ gap: 12 }} onSubmit={handleUnlock}>
+            <label className="field">
+              Admin Email
+              <input
+                type="email"
+                required
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                placeholder="owner@yourdomain.com"
+              />
+            </label>
             <label className="field">
               Admin Passkey
               <input

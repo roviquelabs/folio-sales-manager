@@ -88,6 +88,7 @@ import {
 import {
   googleConfigured,
   signInWithGoogle,
+  silentRefreshGoogleToken,
   syncAllFromDrive,
   syncBookNow,
   type DriveSession,
@@ -339,6 +340,8 @@ export function App() {
   const fileIdsRef = useRef<Record<string, string>>({});
   const inFlightRef = useRef(false);
   const queuedBookRef = useRef<LedgerBook | null>(null);
+  const lastPullAtRef = useRef(0);
+  const syncErrorRef = useRef("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchLimit, setSearchLimit] = useState(40);
   const [isPending, startTransition] = useTransition();
@@ -588,28 +591,75 @@ export function App() {
     [],
   );
 
-  async function pullAll(s: DriveSession, emailScope: string) {
-    setSyncState("saving");
-    setSyncLabel("Syncing Drive…");
-    const local = await listLocalBooks(emailScope);
-    const synced = await syncAllFromDrive(s.token, local);
-    fileIdsRef.current = synced.fileIds;
-    if (synced.books.length) {
-      await saveAllLocalBooks(synced.books, emailScope);
+  async function pullAll(s: DriveSession, emailScope: string, silent = false) {
+    if (inFlightRef.current) return;
+    if (!navigator.onLine) {
+      setSyncState("warn");
+      setSyncLabel("Offline · pending");
+      return;
     }
-    setBooks(synced.books);
-    if (synced.books.length) {
-      setActiveId((prev) => {
-        const next = synced.books.some((b) => b.id === prev)
-          ? prev
-          : synced.books[0].id;
-        localStorage.setItem("ledgerlyBookId", next);
-        return next;
-      });
+    inFlightRef.current = true;
+    if (!silent) {
+      setSyncState("saving");
+      setSyncLabel("Syncing Drive…");
     }
-    setSyncState("synced");
-    setSyncLabel("Synced · Drive");
-    setLastSyncedAt(new Date().toLocaleTimeString());
+    try {
+      const local = await listLocalBooks(emailScope);
+      let activeToken = s.token;
+      let synced;
+      try {
+        synced = await syncAllFromDrive(activeToken, local);
+      } catch (err) {
+        const msg = (err as Error).message.toLowerCase();
+        if (msg.includes("expired")) {
+          const refreshed = await silentRefreshGoogleToken(s.user.email);
+          if (refreshed) {
+            activeToken = refreshed;
+            setSession({ ...s, token: refreshed });
+            synced = await syncAllFromDrive(activeToken, local);
+          } else {
+            throw err;
+          }
+        } else {
+          throw err;
+        }
+      }
+      fileIdsRef.current = synced.fileIds;
+      if (synced.books.length) {
+        await saveAllLocalBooks(synced.books, emailScope);
+      }
+      setBooks(synced.books);
+      if (synced.books.length) {
+        setActiveId((prev) => {
+          const next = synced.books.some((b) => b.id === prev)
+            ? prev
+            : synced.books[0].id;
+          localStorage.setItem("ledgerlyBookId", next);
+          return next;
+        });
+      }
+      syncErrorRef.current = "";
+      lastPullAtRef.current = Date.now();
+      setSyncState("synced");
+      setSyncLabel("Synced · Drive");
+      setLastSyncedAt(new Date().toLocaleTimeString());
+    } catch (e) {
+      const rawMsg = (e as Error).message || "Drive sync failed";
+      syncErrorRef.current = rawMsg;
+      if (rawMsg.toLowerCase().includes("expired")) {
+        setSession(undefined);
+        setSyncState("warn");
+        setSyncLabel("Reconnect Google");
+      } else {
+        setSyncState("warn");
+        setSyncLabel("Sync retry needed");
+      }
+    } finally {
+      inFlightRef.current = false;
+      const queued = queuedBookRef.current;
+      queuedBookRef.current = null;
+      if (queued) void pushBookImmediately(queued);
+    }
   }
 
   async function connectGoogle(hint = "") {
@@ -630,7 +680,7 @@ export function App() {
     }
   }
 
-  async function pushBookImmediately(nextBook: LedgerBook) {
+  async function pushBookImmediately(nextBook: LedgerBook, retryAttempt = 0) {
     if (!session) {
       if (lastEmail) {
         setSyncState("warn");
@@ -651,28 +701,61 @@ export function App() {
     setSyncState("saving");
     setSyncLabel("Saving to Drive…");
     try {
-      const res = await syncBookNow(
-        nextBook,
-        session.token,
-        undefined,
-        fileIdsRef.current[nextBook.id],
-      );
+      let activeToken = session.token;
+      let res;
+      try {
+        res = await syncBookNow(
+          nextBook,
+          activeToken,
+          undefined,
+          fileIdsRef.current[nextBook.id],
+        );
+      } catch (innerErr) {
+        const innerMsg = (innerErr as Error).message.toLowerCase();
+        if (innerMsg.includes("expired")) {
+          const refreshed = await silentRefreshGoogleToken(session.user.email);
+          if (refreshed) {
+            activeToken = refreshed;
+            setSession({ ...session, token: refreshed });
+            res = await syncBookNow(
+              nextBook,
+              activeToken,
+              undefined,
+              fileIdsRef.current[nextBook.id],
+            );
+          } else {
+            throw innerErr;
+          }
+        } else {
+          throw innerErr;
+        }
+      }
       fileIdsRef.current[nextBook.id] = res.fileId;
-      if (res.direction === "pulled") {
+      if (res.direction === "pulled" || res.direction === "merged") {
         await saveLocalBook(res.book, session.user.email);
         setBooks((prev) =>
           (prev || []).map((b) => (b.id === res.book.id ? res.book : b)),
         );
       }
+      syncErrorRef.current = "";
+      lastPullAtRef.current = Date.now();
       setSyncState("synced");
       setSyncLabel("Synced · Drive");
       setLastSyncedAt(new Date().toLocaleTimeString());
     } catch (e) {
-      const msg = (e as Error).message.toLowerCase();
+      const rawMsg = (e as Error).message || "Drive sync failed";
+      const msg = rawMsg.toLowerCase();
+      syncErrorRef.current = rawMsg;
       if (msg.includes("expired")) {
         setSession(undefined);
         setSyncState("warn");
         setSyncLabel("Reconnect Google");
+      } else if (retryAttempt < 1 && !msg.includes("newer version of folio")) {
+        setSyncState("saving");
+        setSyncLabel("Retrying sync…");
+        setTimeout(() => {
+          void pushBookImmediately(nextBook, retryAttempt + 1);
+        }, 1500);
       } else {
         setSyncState("error");
         setSyncLabel("Sync paused");
@@ -688,13 +771,22 @@ export function App() {
   useEffect(() => {
     if (!session) return;
     const onResume = () => {
-      if (document.visibilityState === "visible" && navigator.onLine) {
-        void pullAll(session, session.user.email).catch(() => {});
-      }
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (Date.now() - lastPullAtRef.current < 30_000) return;
+      void pullAll(session, session.user.email, true);
     };
+    const refreshTimer = window.setInterval(() => {
+      if (!navigator.onLine) return;
+      void silentRefreshGoogleToken(session.user.email).then((refreshed) => {
+        if (refreshed) {
+          setSession((prev) => (prev ? { ...prev, token: refreshed } : prev));
+        }
+      });
+    }, 45 * 60 * 1000);
     window.addEventListener("online", onResume);
     document.addEventListener("visibilitychange", onResume);
     return () => {
+      window.clearInterval(refreshTimer);
       window.removeEventListener("online", onResume);
       document.removeEventListener("visibilitychange", onResume);
     };
@@ -1138,6 +1230,11 @@ export function App() {
                   void connectGoogle(lastEmail).catch((e) =>
                     setToast((e as Error).message),
                   );
+                } else if (session && (syncState === "error" || syncState === "warn")) {
+                  if (syncErrorRef.current) {
+                    setToast(`${syncErrorRef.current} — retrying sync…`);
+                  }
+                  void pullAll(session, session.user.email);
                 } else {
                   setTab("Settings");
                 }
