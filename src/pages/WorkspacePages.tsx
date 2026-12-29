@@ -2716,7 +2716,7 @@ export const SettingsPage = memo(function SettingsPage({
         </select>
       </section>
 
-      {/* Subscription & Cashfree Plan */}
+      {/* Subscription & Dodo Payments Plan */}
       <section className="surface stack">
         <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -2805,7 +2805,7 @@ export const SettingsPage = memo(function SettingsPage({
               <CreditCard size={14} />
               {subStatus.state === "active-paid"
                 ? "Extend / Manage Plan"
-                : "Upgrade via Cashfree"}
+                : "Upgrade via Dodo Payments"}
             </button>
           )}
           {onOpenAdmin && Boolean(subRecord.isAdmin) && (

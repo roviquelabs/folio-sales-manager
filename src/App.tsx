@@ -795,6 +795,54 @@ export function App() {
   }
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showPlans) setShowPlans(false);
+      else if (showConflicts) setShowConflicts(false);
+      else if (showTrash) setShowTrash(false);
+      else if (selectedTx) setSelectedTx(null);
+      else if (composer) {
+        setComposer(null);
+        setEditingProduct(undefined);
+        setEditingParty(undefined);
+        setEditingTx(undefined);
+      } else if (showMore) setShowMore(false);
+    };
+    const onBackButton = (e: Event) => {
+      if (
+        showPlans ||
+        showConflicts ||
+        showTrash ||
+        selectedTx ||
+        composer ||
+        showMore ||
+        showAdmin ||
+        showTour
+      ) {
+        e.preventDefault();
+        if (showPlans) setShowPlans(false);
+        else if (showConflicts) setShowConflicts(false);
+        else if (showTrash) setShowTrash(false);
+        else if (selectedTx) setSelectedTx(null);
+        else if (composer) {
+          setComposer(null);
+          setEditingProduct(undefined);
+          setEditingParty(undefined);
+          setEditingTx(undefined);
+        } else if (showMore) setShowMore(false);
+        else if (showAdmin) setShowAdmin(false);
+        else if (showTour) setShowTour(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("backbutton", onBackButton);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("backbutton", onBackButton);
+    };
+  }, [showPlans, showConflicts, showTrash, selectedTx, composer, showMore, showAdmin, showTour]);
+
+  useEffect(() => {
     if (!session) return;
     const onResume = () => {
       if (document.visibilityState !== "visible" || !navigator.onLine) return;

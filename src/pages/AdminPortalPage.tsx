@@ -303,7 +303,7 @@ export function AdminPortalPage({
             <h2 style={{ margin: 0, fontSize: 20 }}>Owner Admin Portal</h2>
             <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
               Sign in with your <code>ADMIN_PORTAL_KEY</code> to manage SaaS users,
-              grant Lifetime Free access, and view Cashfree revenue.
+              grant Lifetime Free access, and view subscription revenue.
             </p>
           </div>
 

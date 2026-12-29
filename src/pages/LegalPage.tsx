@@ -51,7 +51,7 @@ export function LegalPage({
               Your business books, products, invoices, and PIN lock hash are stored locally on your device. When you connect Google, we request your email, profile name, and <code>drive.file</code> scope solely to save your compressed <code>.lgz</code> backups inside the <strong>Folio Sales Manager Backup</strong> folder in your Google Drive.
             </p>
             <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
-              Payments are processed directly by Cashfree; we store only your email, active plan, and order reference for cross-device licensing. We never sell or share Google user data, and adhere to Google API Services User Data Policy (Limited Use).
+              Payments are processed directly by Dodo Payments; we store only your email, active plan, and payment reference for cross-device licensing. We never sell or share Google user data, and adhere to Google API Services User Data Policy (Limited Use).
             </p>
             <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
               To delete data, clear local storage, delete the <strong>Folio Sales Manager Backup</strong> folder in Google Drive, or email <a href={`mailto:${COMPANY_EMAIL}`}>{COMPANY_EMAIL}</a>.
@@ -60,7 +60,7 @@ export function LegalPage({
         ) : (
           <>
             <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
-              You retain 100% ownership of your business records and backups. New workspaces receive a 7-day free trial before choosing 1 Month (₹199 / 30 days) or 1 Year (₹1,499 / 365 days) via Cashfree.
+              You retain 100% ownership of your business records and backups. New workspaces receive a 7-day free trial before choosing 1 Month (₹199 / 30 days) or 1 Year (₹1,599 / 365 days) via Dodo Payments.
             </p>
             <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
               Paid plans are one-time term passes. Duplicate charges or failed license activations are eligible for refund review within 7 days by emailing <a href={`mailto:${COMPANY_EMAIL}`}>{COMPANY_EMAIL}</a> with your order ID.

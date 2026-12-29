@@ -260,14 +260,14 @@ try {
   await btn("Close");
   await page.getByText(/INV-(?:[A-Z0-9]{2,6}-)?0001 · Aarav Sharma/).first().waitFor();
 
-  // Settings: Subscription & Plan (7-day trial, 1 Month ₹199, 1 Year ₹1,499) + SaaS Upgrade Modal + Language + PIN + Backup
+  // Settings: Subscription & Plan (7-day trial, 1 Month ₹199, 1 Year ₹1,599) + SaaS Upgrade Modal + Language + PIN + Backup
   await btn("Settings");
   await page.getByText(/7-day Free Trial/).first().waitFor();
   await page.getByText("₹199").first().waitFor();
-  await page.getByText("₹1,499").first().waitFor();
-  await btn("Upgrade via Cashfree");
+  await page.getByText("₹1,599").first().waitFor();
+  await btn("Upgrade via Dodo Payments");
   await page.getByRole("heading", { name: "Upgrade your workspace" }).waitFor();
-  await page.getByRole("button", { name: /Continue to Cashfree/ }).waitFor();
+  await page.getByRole("button", { name: /Continue to Dodo Payments/ }).waitFor();
   await page.getByRole("button", { name: "Close plans" }).click();
   assert.equal(await page.getByLabel("Language").inputValue(), "en");
   await btn("Set PIN");
