@@ -376,17 +376,6 @@ export function App() {
     const currentSub = loadOrStartSubscription(activeEmail);
     setSubRecord(currentSub);
 
-    if (activeEmail) {
-      void syncAccountEntitlement({
-        email: activeEmail,
-        googleToken: session?.token,
-        name: session?.user.name,
-        record: currentSub,
-      }).then((synced) => {
-        if (synced) setSubRecord(synced);
-      });
-    }
-
     const params = new URLSearchParams(window.location.search);
     const cfOrderId = params.get("cf_order_id");
     const planParam = params.get("plan");
@@ -422,6 +411,19 @@ export function App() {
         .catch(() => {});
     }
   }, [activeEmail]);
+
+  useEffect(() => {
+    if (!activeEmail || !session?.token) return;
+    const currentSub = loadOrStartSubscription(activeEmail);
+    void syncAccountEntitlement({
+      email: activeEmail,
+      googleToken: session.token,
+      name: session.user.name,
+      record: currentSub,
+    }).then((synced) => {
+      if (synced) setSubRecord(synced);
+    });
+  }, [activeEmail, session?.token, session?.user.name]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
