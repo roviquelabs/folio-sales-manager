@@ -108,9 +108,9 @@ async function kvSet(kv, key, value) {
       method: "POST",
       headers: {
         Authorization: `Bearer ${kv.token}`,
-        "Content-Type": "application/json",
+        "Content-Type": "text/plain; charset=utf-8",
       },
-      body: JSON.stringify(serialized),
+      body: serialized,
     });
   } catch {
     throw new StoreUnavailableError("Database write failed. Please try again.");
@@ -145,11 +145,24 @@ function requireKvOrMemory() {
   return kv;
 }
 
+function unwrapJson(raw) {
+  let val = raw;
+  for (let i = 0; i < 3; i += 1) {
+    if (typeof val !== "string") break;
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    val = JSON.parse(trimmed);
+  }
+  return val;
+}
+
 function parseJsonObject(raw) {
   if (!raw) return null;
   try {
-    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-    return parsed && typeof parsed === "object" ? parsed : null;
+    const parsed = unwrapJson(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : null;
   } catch {
     throw new StoreUnavailableError("Database record could not be read.");
   }
@@ -158,7 +171,7 @@ function parseJsonObject(raw) {
 function parseIndex(raw) {
   if (!raw) return null;
   try {
-    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    const parsed = unwrapJson(raw);
     return Array.isArray(parsed)
       ? Array.from(new Set(parsed.map((e) => String(e).trim().toLowerCase()).filter(Boolean)))
       : [];
