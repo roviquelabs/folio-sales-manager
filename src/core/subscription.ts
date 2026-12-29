@@ -609,11 +609,15 @@ export async function syncAccountEntitlement(options: {
     }
 
     if (data.licenseCode && (data.plan === "lifetime" || data.plan === "1m" || data.plan === "1y")) {
-      return await verifyAndActivateCode({
-        code: data.licenseCode,
-        record: { ...options.record, revoked: false, isAdmin },
-        email,
-      });
+      try {
+        return await verifyAndActivateCode({
+          code: data.licenseCode,
+          record: { ...options.record, revoked: false, isAdmin },
+          email,
+        });
+      } catch {
+        // Fall through to apply the verified server plan directly if local public key differs
+      }
     }
 
     if (data.plan === "lifetime") {
