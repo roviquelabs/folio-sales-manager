@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   Copy,
   CreditCard,
@@ -50,7 +52,11 @@ import {
   type CustomerSort,
 } from "../core/crm.ts";
 import { buildPaymentReminderUrl } from "../core/reports.ts";
-import { filterProductsByStockAndQuery, type StockFilter } from "../core/variants.ts";
+import {
+  filterProductsByStockAndQuery,
+  groupProductsByParent,
+  type StockFilter,
+} from "../core/variants.ts";
 import {
   computeCustomerLedgers,
   getPartyCustomerCode,
@@ -1441,6 +1447,7 @@ export const StockPage = memo(function StockPage({
   const deferredFilter = useDeferredValue(filter);
   const [confirmId, setConfirmId] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
   const lowCount = useMemo(
     () =>
@@ -1454,6 +1461,11 @@ export const StockPage = memo(function StockPage({
     () => filterProductsByStockAndQuery(book.products, deferredFilter, stockFilter),
     [book.products, deferredFilter, stockFilter],
   );
+  const groupedProducts = useMemo(
+    () => groupProductsByParent(visibleProducts),
+    [visibleProducts],
+  );
+  const pagedGroups = groupedProducts.slice(0, limit);
   const pagedProducts = visibleProducts.slice(0, limit);
 
   return (
@@ -1535,137 +1547,237 @@ export const StockPage = memo(function StockPage({
         {pagedProducts.length ? (
           <>
             <div className="row-list">
-              {pagedProducts.map((p) => (
-              <SwipeToDelete
-                key={p.id}
-                label={productDisplayName(p)}
-                onDelete={() => onDeleteProduct(p.id)}
-              >
-              <div
-                className="row-item"
-                style={{ cursor: "default", flexWrap: "wrap" }}
-              >
-                <span className="row-icon">
-                  <Package size={16} />
-                </span>
-                <span
-                  style={{
-                    flex: "1 1 180px",
-                    minWidth: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 3,
-                  }}
-                >
-                  <strong style={{ fontSize: 15 }}>
-                    {productDisplayName(p)}
-                  </strong>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                    <span className="badge" style={{ fontSize: 12 }}>
-                      {p.category.toLowerCase().includes("raw") ? "Raw material" : "Item"}
-                    </span>
-                    <small className="muted" style={{ fontSize: 14 }}>
-                      {p.category}
-                      {p.sku ? ` · ${p.sku}` : ""}
-                      {!staffMode && ` · Cost ${formatMoney(p.costMinor, ccy)}`}
-                    </small>
-                  </div>
-                </span>
-                <span
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-end",
-                    gap: 3,
-                  }}
-                >
-                  <strong style={{ fontSize: 13.5 }}>
-                    {formatMoney(p.priceMinor, ccy)}
-                  </strong>
-                  {p.trackStock === false ? (
-                    <span className="badge">Untracked</span>
-                  ) : (
-                    <span
-                      className={`badge ${p.stock <= p.minStock ? "warn" : "good"}`}
-                    >
-                      {p.stock} {p.unit}
-                    </span>
-                  )}
-                </span>
-                <div className="catalog-actions">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    title="Record a purchase for this item"
-                    onClick={() => onOpenComposer("Purchase")}
+              {pagedGroups.map((group) => {
+                const renderProductRow = (p: Product, isChild = false) => (
+                  <SwipeToDelete
+                    key={p.id}
+                    label={productDisplayName(p)}
+                    onDelete={() => onDeleteProduct(p.id)}
                   >
-                    <Plus size={14} />
-                    Add purchase
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    title="Add another variant of this item"
-                    onClick={() => onAddVariant(p)}
-                  >
-                    <Plus size={13} />
-                    Variant
-                  </button>
-                  <div className="catalog-actions-icons">
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost"
-                      aria-label={`Edit ${productDisplayName(p)}`}
-                      title="Edit product"
-                      onClick={() => onEditProduct(p)}
+                    <div
+                      className="row-item"
+                      style={{
+                        cursor: "default",
+                        flexWrap: "wrap",
+                        paddingLeft: isChild ? 28 : undefined,
+                        background: isChild ? "var(--bg)" : undefined,
+                        borderRadius: isChild ? 10 : undefined,
+                      }}
                     >
-                      <Pencil size={15} />
-                    </button>
-                    {!staffMode && (confirmId === p.id ? (
-                      <div className="strip">
+                      <span className="row-icon" style={isChild ? { width: 28, height: 28 } : undefined}>
+                        <Package size={isChild ? 14 : 16} />
+                      </span>
+                      <span
+                        style={{
+                          flex: "1 1 180px",
+                          minWidth: 0,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 3,
+                        }}
+                      >
+                        <strong style={{ fontSize: isChild ? 14 : 15 }}>
+                          {isChild ? p.variant || productDisplayName(p) : productDisplayName(p)}
+                        </strong>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                          {!isChild && (
+                            <span className="badge" style={{ fontSize: 12 }}>
+                              {p.category.toLowerCase().includes("raw") ? "Raw material" : "Item"}
+                            </span>
+                          )}
+                          <small className="muted" style={{ fontSize: isChild ? 12.5 : 14 }}>
+                            {!isChild ? p.category : ""}
+                            {p.sku ? `${!isChild ? " · " : ""}${p.sku}` : ""}
+                            {!staffMode && ` · Cost ${formatMoney(p.costMinor, ccy)}`}
+                          </small>
+                        </div>
+                      </span>
+                      <span
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "flex-end",
+                          gap: 3,
+                        }}
+                      >
+                        <strong style={{ fontSize: 13.5 }}>
+                          {formatMoney(p.priceMinor, ccy)}
+                        </strong>
+                        {p.trackStock === false ? (
+                          <span className="badge">Untracked</span>
+                        ) : (
+                          <span
+                            className={`badge ${p.stock <= 0 ? "bad" : p.stock <= p.minStock ? "warn" : "good"}`}
+                          >
+                            {p.stock <= 0 ? "Out" : `${p.stock} ${p.unit}`}
+                          </span>
+                        )}
+                      </span>
+                      <div className="catalog-actions">
                         <button
                           type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={async () => {
-                            await onDeleteProduct(p.id);
-                            setConfirmId("");
-                          }}
+                          className="btn btn-sm btn-primary"
+                          title="Record a purchase for this item"
+                          onClick={() => onOpenComposer("Purchase")}
                         >
-                          Remove
+                          <Plus size={14} />
+                          Add purchase
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => setConfirmId("")}
-                        >
-                          Cancel
-                        </button>
+                        {!isChild && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            title="Add another variant of this item"
+                            onClick={() => onAddVariant(p)}
+                          >
+                            <Plus size={13} />
+                            Variant
+                          </button>
+                        )}
+                        <div className="catalog-actions-icons">
+                          <button
+                            type="button"
+                            className="btn btn-icon btn-ghost"
+                            aria-label={`Edit ${productDisplayName(p)}`}
+                            title="Edit product"
+                            onClick={() => onEditProduct(p)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          {!staffMode && (confirmId === p.id ? (
+                            <div className="strip">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                onClick={async () => {
+                                  await onDeleteProduct(p.id);
+                                  setConfirmId("");
+                                }}
+                              >
+                                Remove
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                onClick={() => setConfirmId("")}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-ghost"
+                              aria-label={`Remove ${productDisplayName(p)}`}
+                              title="Remove product"
+                              onClick={() => setConfirmId(p.id)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    ) : (
+                    </div>
+                  </SwipeToDelete>
+                );
+
+                if (!group.hasMultipleVariants) {
+                  return renderProductRow(group.variants[0], false);
+                }
+
+                const isExpanded = Boolean(expandedGroups[group.key] || deferredFilter.trim());
+                const priceLabel =
+                  group.minPriceMinor === group.maxPriceMinor
+                    ? formatMoney(group.minPriceMinor, ccy)
+                    : `${formatMoney(group.minPriceMinor, ccy)} – ${formatMoney(group.maxPriceMinor, ccy)}`;
+
+                return (
+                  <div key={group.key} className="stack" style={{ gap: 6 }}>
+                    <div className="row-item" style={{ flexWrap: "wrap", gap: 10 }}>
                       <button
                         type="button"
-                        className="btn btn-icon btn-ghost"
-                        aria-label={`Remove ${productDisplayName(p)}`}
-                        title="Remove product"
-                        onClick={() => setConfirmId(p.id)}
+                        onClick={() =>
+                          setExpandedGroups((prev) => ({
+                            ...prev,
+                            [group.key]: !prev[group.key],
+                          }))
+                        }
+                        style={{
+                          flex: "1 1 190px",
+                          minWidth: 0,
+                          border: 0,
+                          background: "transparent",
+                          padding: 0,
+                          textAlign: "left",
+                          color: "inherit",
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                        }}
+                        aria-expanded={isExpanded}
                       >
-                        <Trash2 size={15} />
+                        <span className="row-icon">
+                          {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                        </span>
+                        <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                          <strong style={{ fontSize: 15 }}>{group.parentName}</strong>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <span className="badge accent" style={{ fontSize: 11 }}>
+                              {group.variants.length} variants
+                            </span>
+                            <small className="muted" style={{ fontSize: 12.5 }}>
+                              {group.category}
+                              {group.lowStockCount > 0 ? ` · ${group.lowStockCount} low` : ""}
+                              {group.outOfStockCount > 0 ? ` · ${group.outOfStockCount} out` : ""}
+                            </small>
+                          </div>
+                        </span>
                       </button>
-                    ))}
+                      <span
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "flex-end",
+                          gap: 3,
+                        }}
+                      >
+                        <strong style={{ fontSize: 13.5 }}>{priceLabel}</strong>
+                        <span
+                          className={`badge ${
+                            group.outOfStockCount === group.variants.length
+                              ? "bad"
+                              : group.lowStockCount > 0 || group.outOfStockCount > 0
+                                ? "warn"
+                                : "good"
+                          }`}
+                        >
+                          Total {group.totalStock} {group.variants[0].unit}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        title="Add another variant"
+                        onClick={() => onAddVariant(group.variants[0])}
+                      >
+                        <Plus size={13} />
+                        Variant
+                      </button>
+                    </div>
+                    {isExpanded && group.variants.map((v) => renderProductRow(v, true))}
                   </div>
-                </div>
-              </div>
-              </SwipeToDelete>
-            ))}
+                );
+              })}
             </div>
-            {visibleProducts.length > limit && (
+            {groupedProducts.length > limit && (
               <div style={{ marginTop: 12, textAlign: "center" }}>
                 <button
                   type="button"
                   className="btn btn-sm"
                   onClick={() => setLimit((n) => n + PAGE_SIZE)}
                 >
-                  Show more ({visibleProducts.length - limit} remaining)
+                  Show more ({groupedProducts.length - limit} remaining)
                 </button>
               </div>
             )}

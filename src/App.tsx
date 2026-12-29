@@ -32,6 +32,7 @@ import {
 import {
   activeTrashItems,
   addOrUpdateProduct,
+  addProductWithVariants,
   addParty,
   applyCustomerCredit,
   computeSummary,
@@ -2147,6 +2148,13 @@ export function App() {
                 setEditingProduct(undefined);
               }
               return next.products[0];
+            }}
+            onSaveProductVariants={async (input) => {
+              const next = addProductWithVariants(book, input);
+              await commitBook(next);
+              setToast(`Saved ${input.variants.length} variants for ${input.name}`);
+              setComposer(null);
+              setEditingProduct(undefined);
             }}
             onDeleteProduct={async (productId) => {
               await commitBook(deleteProduct(book, productId));

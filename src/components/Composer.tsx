@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Minus, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Minus, Plus, Trash2 } from "lucide-react";
 import {
   estimateDataUrlKB,
   shrinkImageForStorage,
@@ -83,6 +83,7 @@ export function Composer({
   onSavePurchase,
   onSaveExpense,
   onSaveProduct,
+  onSaveProductVariants,
   onDeleteProduct,
   onSaveParty,
   onDeleteParty,
@@ -147,6 +148,21 @@ export function Composer({
   onSaveProduct: (
     input: Omit<Product, "id" | "updatedAt"> & { id?: string },
   ) => Promise<Product | void>;
+  onSaveProductVariants?: (input: {
+    name: string;
+    category: string;
+    unit: string;
+    taxRate?: number;
+    trackStock?: boolean;
+    variants: Array<{
+      variant: string;
+      sku?: string;
+      costMinor: number;
+      priceMinor: number;
+      stock: number;
+      minStock?: number;
+    }>;
+  }) => Promise<void>;
   onDeleteProduct?: (productId: string) => Promise<void>;
   onSaveParty: (input: {
     id?: string;
@@ -255,6 +271,22 @@ export function Composer({
       : "",
   );
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const defaultMinStockStr = String(book?.profile.defaultLowStock ?? 2);
+  const [hasVariants, setHasVariants] = useState(false);
+  const [variantRows, setVariantRows] = useState<
+    Array<{
+      id: string;
+      variant: string;
+      sku: string;
+      cost: string;
+      price: string;
+      stock: string;
+      minStock: string;
+    }>
+  >(() => [
+    { id: "v1", variant: "", sku: "", cost: "", price: "", stock: "", minStock: defaultMinStockStr },
+    { id: "v2", variant: "", sku: "", cost: "", price: "", stock: "", minStock: defaultMinStockStr },
+  ]);
 
   // Party state
   const isEditingParty = !!editParty?.id;
@@ -543,6 +575,74 @@ export function Composer({
           signatureDataUrl: signatureDataUrl || undefined,
         });
       } else if (mode === "Product") {
+        if (!isEditingProduct && hasVariants && onSaveProductVariants) {
+          const cleanName = itemName.trim();
+          if (!cleanName) {
+            setErr("Product name is required");
+            setBusy(false);
+            return;
+          }
+          const filledRows = variantRows.filter(
+            (r) =>
+              r.variant.trim() ||
+              r.sku.trim() ||
+              r.price.trim() ||
+              r.cost.trim() ||
+              r.stock.trim(),
+          );
+          if (!filledRows.length) {
+            setErr("Add at least one variant");
+            setBusy(false);
+            return;
+          }
+          const seenSkus = new Set<string>();
+          const prepared: Array<{
+            variant: string;
+            sku?: string;
+            costMinor: number;
+            priceMinor: number;
+            stock: number;
+            minStock?: number;
+          }> = [];
+          for (let i = 0; i < filledRows.length; i += 1) {
+            const r = filledRows[i];
+            const cleanVar = r.variant.trim();
+            if (!cleanVar) {
+              setErr(`Enter a variant name for row ${i + 1}`);
+              setBusy(false);
+              return;
+            }
+            const cleanSku = r.sku.trim().toUpperCase();
+            if (cleanSku) {
+              if (seenSkus.has(cleanSku)) {
+                setErr(`Duplicate SKU "${cleanSku}". Each variant needs a unique SKU.`);
+                setBusy(false);
+                return;
+              }
+              seenSkus.add(cleanSku);
+            }
+            prepared.push({
+              variant: cleanVar,
+              sku: cleanSku || undefined,
+              costMinor: staffMode ? 0 : toMinor(r.cost || "0"),
+              priceMinor: toMinor(r.price || "0"),
+              stock: Number(r.stock) || 0,
+              minStock:
+                r.minStock.trim() !== ""
+                  ? Math.max(0, Number(r.minStock) || 0)
+                  : undefined,
+            });
+          }
+          await onSaveProductVariants({
+            name: cleanName,
+            category: itemCategory.trim() || "General",
+            unit: unit.trim() || "pcs",
+            taxRate: Number(taxRate) || 0,
+            trackStock: true,
+            variants: prepared,
+          });
+          return;
+        }
         const hasStock = stock.trim() !== "";
         await onSaveProduct({
           id: editProduct?.id || undefined,
@@ -980,141 +1080,396 @@ export function Composer({
       )}
 
       {mode === "Product" && (
-        <div className="form-grid">
-          <label className="field">
-            Product name
-            <input
-              required
-              value={itemName}
-              onChange={(e) => {
-                const nextName = e.target.value;
-                setItemName(nextName);
-                if (!skuEdited) {
-                  setSku(
-                    generateSku(
-                      nextName,
-                      book?.products || [],
-                      editProduct?.id,
-                      variant,
-                    ),
-                  );
-                }
+        <div className="stack" style={{ gap: 12 }}>
+          <div className="form-grid">
+            <label className="field full">
+              Product name
+              <input
+                required
+                value={itemName}
+                onChange={(e) => {
+                  const nextName = e.target.value;
+                  setItemName(nextName);
+                  if (!skuEdited && !hasVariants) {
+                    setSku(
+                      generateSku(
+                        nextName,
+                        book?.products || [],
+                        editProduct?.id,
+                        variant,
+                      ),
+                    );
+                  }
+                }}
+                placeholder="e.g. Vivo T1, Cotton T-Shirt, Classic Item"
+              />
+            </label>
+          </div>
+
+          {!isEditingProduct && onSaveProductVariants && (
+            <div
+              className="between"
+              style={{
+                padding: "10px 12px",
+                borderRadius: 12,
+                border: "1px solid var(--line)",
+                background: "var(--bg)",
+                gap: 10,
+                flexWrap: "wrap",
               }}
-              placeholder="e.g. Classic Item"
-            />
-          </label>
-          <label className="field">
-            Variant (optional)
-            <input
-              value={variant}
-              onChange={(e) => {
-                const nextVar = e.target.value;
-                setVariant(nextVar);
-                if (!skuEdited) {
-                  setSku(
-                    generateSku(
-                      itemName,
-                      book?.products || [],
-                      editProduct?.id,
-                      nextVar,
-                    ),
-                  );
-                }
-              }}
-              placeholder="e.g. 8ml, 30ml, XL, 500g"
-            />
-          </label>
-          {!staffMode && (
-          <label className="field">
-            Purchase cost ({ccy})
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="0.00"
-              value={cost}
-              onChange={(e) => setCost(e.target.value)}
-            />
-          </label>
+            >
+              <div>
+                <strong style={{ fontSize: 13.5 }}>Does this product have variants?</strong>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  Sizes, RAM/storage, volumes, colors — each tracked independently.
+                </div>
+              </div>
+              <div className="strip" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${!hasVariants ? "btn-primary" : ""}`}
+                  aria-pressed={!hasVariants}
+                  onClick={() => setHasVariants(false)}
+                >
+                  No
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${hasVariants ? "btn-primary" : ""}`}
+                  aria-pressed={hasVariants}
+                  onClick={() => setHasVariants(true)}
+                >
+                  Yes
+                </button>
+              </div>
+            </div>
           )}
-          <label className="field">
-            Selling price ({ccy})
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="0.00"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            Current stock (optional)
-            <input
-              type="number"
-              step="0.001"
-              min="0"
-              placeholder="Leave blank if untracked"
-              value={stock}
-              onChange={(e) => setStock(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            Low stock alert (optional)
-            <input
-              type="number"
-              step="0.001"
-              min="0"
-              placeholder="Optional"
-              value={minStock}
-              onChange={(e) => setMinStock(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            SKU
-            <input
-              value={sku}
-              placeholder="Auto from name"
-              onChange={(e) => {
-                setSkuEdited(true);
-                setSku(e.target.value.toUpperCase());
-              }}
-              onBlur={() => {
-                if (!sku.trim() && itemName.trim()) {
-                  setSkuEdited(false);
-                  setSku(
-                    generateSku(
-                      itemName,
-                      book?.products || [],
-                      editProduct?.id,
-                      variant,
-                    ),
-                  );
-                }
-              }}
-            />
-          </label>
-          <label className="field">
-            Unit
-            <input value={unit} onChange={(e) => setUnit(e.target.value)} />
-          </label>
-          <label className="field">
-            Category
-            <input
-              value={itemCategory}
-              onChange={(e) => setItemCategory(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            Tax %
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              value={taxRate}
-              onChange={(e) => setTaxRate(e.target.value)}
-            />
-          </label>
+
+          {hasVariants && !isEditingProduct && onSaveProductVariants ? (
+            <div className="stack" style={{ gap: 10 }}>
+              <div className="form-grid">
+                <label className="field">
+                  Category
+                  <input
+                    value={itemCategory}
+                    onChange={(e) => setItemCategory(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Unit
+                  <input value={unit} onChange={(e) => setUnit(e.target.value)} />
+                </label>
+                <label className="field">
+                  Tax %
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={taxRate}
+                    onChange={(e) => setTaxRate(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="between" style={{ gap: 8, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 13.5 }}>
+                  Variants ({variantRows.length}) · Total stock:{" "}
+                  {Number(
+                    variantRows
+                      .reduce((sum, r) => sum + (Number(r.stock) || 0), 0)
+                      .toFixed(3),
+                  )}{" "}
+                  {unit || "pcs"}
+                </strong>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() =>
+                    setVariantRows((prev) => [
+                      ...prev,
+                      {
+                        id: `v_${Date.now()}_${prev.length}`,
+                        variant: "",
+                        sku: "",
+                        cost: "",
+                        price: "",
+                        stock: "",
+                        minStock: defaultMinStockStr,
+                      },
+                    ])
+                  }
+                >
+                  <Plus size={14} />
+                  Add variant
+                </button>
+              </div>
+
+              <div className="stack" style={{ gap: 8 }}>
+                {variantRows.map((row, idx) => (
+                  <div
+                    key={row.id}
+                    className="stack"
+                    style={{
+                      padding: 12,
+                      borderRadius: 12,
+                      border: "1px solid var(--line)",
+                      background: "var(--bg)",
+                      gap: 8,
+                    }}
+                  >
+                    <div className="between" style={{ gap: 6 }}>
+                      <strong style={{ fontSize: 12.5 }}>Variant #{idx + 1}</strong>
+                      <div className="strip" style={{ gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          aria-label={`Duplicate variant ${idx + 1}`}
+                          title="Duplicate variant"
+                          onClick={() =>
+                            setVariantRows((prev) => {
+                              const next = [...prev];
+                              next.splice(idx + 1, 0, {
+                                ...row,
+                                id: `v_${Date.now()}_${prev.length}`,
+                                sku: "",
+                              });
+                              return next;
+                            })
+                          }
+                        >
+                          <Copy size={13} />
+                          Duplicate
+                        </button>
+                        {variantRows.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-icon btn-ghost"
+                            aria-label={`Remove variant ${idx + 1}`}
+                            title="Remove variant"
+                            onClick={() =>
+                              setVariantRows((prev) => prev.filter((r) => r.id !== row.id))
+                            }
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="form-grid" style={{ gap: 8 }}>
+                      <label className="field">
+                        Variant name
+                        <input
+                          required
+                          placeholder="e.g. 6GB / 128GB, Size M, 50ml"
+                          value={row.variant}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setVariantRows((prev) =>
+                              prev.map((r) => (r.id === row.id ? { ...r, variant: val } : r)),
+                            );
+                          }}
+                        />
+                      </label>
+                      <label className="field">
+                        SKU (optional)
+                        <input
+                          placeholder="Auto from name"
+                          value={row.sku}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            setVariantRows((prev) =>
+                              prev.map((r) => (r.id === row.id ? { ...r, sku: val } : r)),
+                            );
+                          }}
+                        />
+                      </label>
+                      {!staffMode && (
+                        <label className="field">
+                          Purchase price ({ccy})
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            placeholder="0.00"
+                            value={row.cost}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setVariantRows((prev) =>
+                                prev.map((r) => (r.id === row.id ? { ...r, cost: val } : r)),
+                              );
+                            }}
+                          />
+                        </label>
+                      )}
+                      <label className="field">
+                        Selling price ({ccy})
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="0.00"
+                          value={row.price}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setVariantRows((prev) =>
+                              prev.map((r) => (r.id === row.id ? { ...r, price: val } : r)),
+                            );
+                          }}
+                        />
+                      </label>
+                      <label className="field">
+                        Initial stock
+                        <input
+                          type="number"
+                          step="0.001"
+                          min="0"
+                          placeholder="0"
+                          value={row.stock}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setVariantRows((prev) =>
+                              prev.map((r) => (r.id === row.id ? { ...r, stock: val } : r)),
+                            );
+                          }}
+                        />
+                      </label>
+                      <label className="field">
+                        Low stock alert
+                        <input
+                          type="number"
+                          step="1"
+                          min="0"
+                          placeholder={defaultMinStockStr}
+                          value={row.minStock}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setVariantRows((prev) =>
+                              prev.map((r) => (r.id === row.id ? { ...r, minStock: val } : r)),
+                            );
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="form-grid">
+              <label className="field">
+                Variant (optional)
+                <input
+                  value={variant}
+                  onChange={(e) => {
+                    const nextVar = e.target.value;
+                    setVariant(nextVar);
+                    if (!skuEdited) {
+                      setSku(
+                        generateSku(
+                          itemName,
+                          book?.products || [],
+                          editProduct?.id,
+                          nextVar,
+                        ),
+                      );
+                    }
+                  }}
+                  placeholder="e.g. 8ml, 30ml, XL, 500g"
+                />
+              </label>
+              {!staffMode && (
+                <label className="field">
+                  Purchase cost ({ccy})
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    value={cost}
+                    onChange={(e) => setCost(e.target.value)}
+                  />
+                </label>
+              )}
+              <label className="field">
+                Selling price ({ccy})
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="0.00"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                Current stock (optional)
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  placeholder="Leave blank if untracked"
+                  value={stock}
+                  onChange={(e) => setStock(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                Low stock alert (optional)
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  placeholder="Optional"
+                  value={minStock}
+                  onChange={(e) => setMinStock(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                SKU
+                <input
+                  value={sku}
+                  placeholder="Auto from name"
+                  onChange={(e) => {
+                    setSkuEdited(true);
+                    setSku(e.target.value.toUpperCase());
+                  }}
+                  onBlur={() => {
+                    if (!sku.trim() && itemName.trim()) {
+                      setSkuEdited(false);
+                      setSku(
+                        generateSku(
+                          itemName,
+                          book?.products || [],
+                          editProduct?.id,
+                          variant,
+                        ),
+                      );
+                    }
+                  }}
+                />
+              </label>
+              <label className="field">
+                Unit
+                <input value={unit} onChange={(e) => setUnit(e.target.value)} />
+              </label>
+              <label className="field">
+                Category
+                <input
+                  value={itemCategory}
+                  onChange={(e) => setItemCategory(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                Tax %
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={taxRate}
+                  onChange={(e) => setTaxRate(e.target.value)}
+                />
+              </label>
+            </div>
+          )}
         </div>
       )}
 
