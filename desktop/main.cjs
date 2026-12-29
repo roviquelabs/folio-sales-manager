@@ -64,7 +64,7 @@ async function createWindow() {
     if (url.startsWith("https://accounts.google.com/")) {
       return { action: "allow" };
     }
-    shell.openExternal(url);
+    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 

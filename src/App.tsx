@@ -1128,7 +1128,7 @@ export function App() {
                     className="plan-pill is-error"
                     title={entitlementError || "Couldn't verify plan"}
                   >
-                    Couldn&apos;t verify plan
+                    {entitlementError || "Couldn't verify plan"}
                   </span>
                   <button
                     type="button"

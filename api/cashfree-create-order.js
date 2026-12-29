@@ -1,16 +1,26 @@
 import crypto from "node:crypto";
 import {
   PLANS,
-  applyCors,
   getCashfreeConfig,
-  resolveSafeOrigin,
   sanitizePhone,
 } from "./_cashfree.js";
+import {
+  applyStrictCors,
+  checkRateLimit,
+  isOriginAllowed,
+  sendSafeError,
+} from "./_security.js";
 
 export default async function handler(req, res) {
-  if (applyCors(req, res)) return;
+  if (applyStrictCors(req, res)) return;
   if (req.method !== "POST") {
     res.status(405).json({ error: "Method not allowed" });
+    return;
+  }
+
+  const rl = await checkRateLimit(req, "cashfree-order", { limit: 10 });
+  if (!rl.ok) {
+    res.status(429).json({ error: "Too many requests." });
     return;
   }
 
@@ -43,7 +53,12 @@ export default async function handler(req, res) {
   const email = String(body.email || "").trim().toLowerCase();
   const phone = sanitizePhone(body.phone);
   const name = String(body.name || "Folio Customer").trim().slice(0, 60) || "Folio Customer";
-  const origin = resolveSafeOrigin(req, body.returnOrigin);
+  // Never send buyers back to a site we do not control.
+  const wanted = String(body.returnOrigin || "").replace(/\/+$/, "");
+  const origin =
+    wanted.startsWith("https://") && wanted !== "https://localhost" && isOriginAllowed(wanted, req)
+      ? wanted
+      : String(process.env.VITE_WEB_APP_URL || "https://folio-sales-manager.vercel.app").replace(/\/+$/, "");
 
   const orderId = `folio_${plan}_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
   const customerId = email
@@ -77,6 +92,7 @@ export default async function handler(req, res) {
         },
         order_meta: {
           return_url: `${origin}/?cf_order_id={order_id}&plan=${plan}${email ? `&cf_email=${encodeURIComponent(email)}` : ""}`,
+          notify_url: `${origin}/api/cashfree-webhook`,
         },
         order_note: `${planInfo.label}${email ? ` · ${email}` : ""}`,
       }),
@@ -98,8 +114,6 @@ export default async function handler(req, res) {
       plan,
     });
   } catch (err) {
-    res.status(502).json({
-      error: err?.message || "Could not reach Cashfree Payment Gateway.",
-    });
+    sendSafeError(res, 502, "Could not reach the payment gateway.", err);
   }
 }
