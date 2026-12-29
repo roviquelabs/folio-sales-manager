@@ -12,8 +12,10 @@ import {
   Lock,
   LogOut,
   Mail,
+  MessageCircle,
   Package,
   Pencil,
+  Phone,
   Plus,
   RefreshCw,
   Search,
@@ -39,6 +41,15 @@ import {
   type PinRecord,
 } from "../core/pin.ts";
 import { formatMoney, todayISO, toMinor } from "../core/money.ts";
+import {
+  buildCustomerCallUrl,
+  computeCustomerCrm,
+  sortAndFilterCustomers,
+  type CustomerCrmSummary,
+  type CustomerFilter,
+  type CustomerSort,
+} from "../core/crm.ts";
+import { buildPaymentReminderUrl } from "../core/reports.ts";
 import {
   computeCustomerLedgers,
   getPartyCustomerCode,
@@ -439,6 +450,9 @@ export const SalesPage = memo(function SalesPage({
   const [refundCreditWallet, setRefundCreditWallet] = useState<Wallet>("Cash");
   const [refundCreditErr, setRefundCreditErr] = useState("");
   const [refundCreditBusy, setRefundCreditBusy] = useState(false);
+  const [custFilter, setCustFilter] = useState<CustomerFilter>("All");
+  const [custSort, setCustSort] = useState<CustomerSort>("highest_spend");
+  const [copiedPhone, setCopiedPhone] = useState(false);
 
   useEffect(() => {
     setSelectedCustomerKey("");
@@ -449,6 +463,12 @@ export const SalesPage = memo(function SalesPage({
   }, [book.id]);
 
   const customerLedgers = useMemo(() => computeCustomerLedgers(book), [book]);
+  const crmMap = useMemo(() => {
+    const today = todayISO();
+    return new Map<string, CustomerCrmSummary>(
+      customerLedgers.map((l) => [l.key, computeCustomerCrm(book, l, { todayIso: today })]),
+    );
+  }, [book, customerLedgers]);
 
   const totalDueMinor = useMemo(
     () => customerLedgers.reduce((s, c) => s + c.balanceDueMinor, 0),
@@ -457,20 +477,22 @@ export const SalesPage = memo(function SalesPage({
 
   const visibleCustomers = useMemo(() => {
     const q = deferredCustQuery.trim().toLowerCase();
-    if (!q) return customerLedgers;
     const qDigits = q.replace(/\D+/g, "");
-    return customerLedgers.filter((c) => {
-      if (
-        `${c.name} ${c.customerCode} ${c.phone || ""}`.toLowerCase().includes(q)
-      ) {
-        return true;
-      }
-      if (qDigits.length >= 2 && c.phone) {
-        return c.phone.replace(/\D+/g, "").includes(qDigits);
-      }
-      return false;
-    });
-  }, [customerLedgers, deferredCustQuery]);
+    const searched = !q
+      ? customerLedgers
+      : customerLedgers.filter((c) => {
+          if (
+            `${c.name} ${c.customerCode} ${c.phone || ""}`.toLowerCase().includes(q)
+          ) {
+            return true;
+          }
+          if (qDigits.length >= 2 && c.phone) {
+            return c.phone.replace(/\D+/g, "").includes(qDigits);
+          }
+          return false;
+        });
+    return sortAndFilterCustomers(searched, crmMap, custFilter, custSort);
+  }, [customerLedgers, crmMap, deferredCustQuery, custFilter, custSort]);
 
   const activeCustomer: CustomerLedger | undefined = useMemo(
     () => customerLedgers.find((c) => c.key === selectedCustomerKey),
@@ -628,6 +650,126 @@ export const SalesPage = memo(function SalesPage({
                 ))}
             </div>
           </div>
+
+          {(() => {
+            const crm = crmMap.get(activeCustomer.key);
+            const callUrl = buildCustomerCallUrl(activeCustomer.phone);
+            return (
+              <div className="stack" style={{ gap: 10 }}>
+                {activeCustomer.phone && (
+                  <div className="strip" style={{ gap: 6 }}>
+                    {callUrl && (
+                      <a className="btn btn-sm" href={callUrl}>
+                        <Phone size={13} />
+                        Call
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        const msg =
+                          activeCustomer.balanceDueMinor > 0
+                            ? `Hi ${activeCustomer.name}, gentle reminder from ${book.profile.name}: ${formatMoney(activeCustomer.balanceDueMinor, ccy)} is pending. Thank you!`
+                            : `Hi ${activeCustomer.name}, thank you for shopping with ${book.profile.name}!`;
+                        try {
+                          const url = buildPaymentReminderUrl(activeCustomer.phone!, ccy, msg);
+                          window.open(url, "_blank", "noopener,noreferrer");
+                        } catch {
+                          // invalid phone digits
+                        }
+                      }}
+                    >
+                      <MessageCircle size={13} />
+                      WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(activeCustomer.phone || "");
+                        setCopiedPhone(true);
+                        setTimeout(() => setCopiedPhone(false), 1800);
+                      }}
+                    >
+                      <Copy size={13} />
+                      {copiedPhone ? "Copied" : "Copy phone"}
+                    </button>
+                  </div>
+                )}
+
+                {crm && (
+                  <>
+                    <div className="strip" style={{ gap: 8, fontSize: 12 }}>
+                      <span
+                        className={`badge ${
+                          crm.segment === "VIP"
+                            ? "good"
+                            : crm.segment === "Inactive"
+                              ? "warn"
+                              : crm.segment === "Regular"
+                                ? "accent"
+                                : ""
+                        }`}
+                      >
+                        {crm.segment}
+                      </span>
+                      {crm.avgOrderValueMinor > 0 && (
+                        <span className="muted">
+                          Avg order <strong>{formatMoney(crm.avgOrderValueMinor, ccy)}</strong>
+                        </span>
+                      )}
+                      {crm.firstSaleDate && (
+                        <span className="muted">First {crm.firstSaleDate}</span>
+                      )}
+                      {crm.lastSaleDate && (
+                        <span className="muted">Last {crm.lastSaleDate}</span>
+                      )}
+                      {crm.purchaseFrequencyDays && (
+                        <span className="muted">Every ~{crm.purchaseFrequencyDays}d</span>
+                      )}
+                    </div>
+
+                    {crm.timeline.length > 0 && (
+                      <div style={{ paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                        <strong style={{ fontSize: 13 }}>Activity timeline</strong>
+                        <div className="row-list" style={{ marginTop: 4 }}>
+                          {crm.timeline.slice(0, 8).map((ev) => (
+                            <div
+                              key={`${ev.kind}-${ev.id}`}
+                              className="between"
+                              style={{ padding: "6px 0", borderTop: "1px solid var(--line)", gap: 8 }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <span style={{ fontSize: 12.5, fontWeight: 600 }}>{ev.label}</span>
+                                <div className="muted" style={{ fontSize: 11.5 }}>
+                                  {ev.date} · {ev.number}
+                                </div>
+                              </div>
+                              <strong
+                                style={{
+                                  fontSize: 12.5,
+                                  color:
+                                    ev.kind === "payment"
+                                      ? "var(--green)"
+                                      : ev.kind === "refund" || ev.kind === "return"
+                                        ? "var(--amber)"
+                                        : "var(--ink)",
+                                }}
+                              >
+                                {ev.kind === "payment" ? "+" : ev.kind === "refund" ? "-" : ""}
+                                {formatMoney(ev.amountMinor, ccy)}
+                              </strong>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", alignItems: "start" }}>
             <div className="kpi-tile" style={{ padding: 14 }}>
@@ -1007,6 +1149,33 @@ export const SalesPage = memo(function SalesPage({
               </label>
             </div>
 
+            <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
+              <div className="strip" style={{ gap: 4 }}>
+                {(["All", "VIP", "Regular", "New", "Inactive", "Due"] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`btn btn-sm ${custFilter === f ? "btn-primary" : ""}`}
+                    style={{ minHeight: 34, padding: "0 10px", fontSize: 12 }}
+                    onClick={() => setCustFilter(f)}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+              <select
+                aria-label="Sort customers"
+                value={custSort}
+                onChange={(e) => setCustSort(e.target.value as CustomerSort)}
+                style={{ width: "auto", minWidth: 140, minHeight: 34, fontSize: 12.5 }}
+              >
+                <option value="highest_spend">Highest spend</option>
+                <option value="most_frequent">Most frequent</option>
+                <option value="highest_due">Highest due</option>
+                <option value="recent">Most recent</option>
+              </select>
+            </div>
+
             {visibleCustomers.length ? (
               <div className="row-list">
                 {visibleCustomers.map((c) => (
@@ -1041,6 +1210,26 @@ export const SalesPage = memo(function SalesPage({
                           <span className="badge" style={{ fontSize: 11 }}>
                             {c.customerCode}
                           </span>
+                          {(() => {
+                            const seg = crmMap.get(c.key)?.segment;
+                            if (!seg) return null;
+                            return (
+                              <span
+                                className={`badge ${
+                                  seg === "VIP"
+                                    ? "good"
+                                    : seg === "Inactive"
+                                      ? "warn"
+                                      : seg === "Regular"
+                                        ? "accent"
+                                        : ""
+                                }`}
+                                style={{ fontSize: 10.5 }}
+                              >
+                                {seg}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <small className="muted" style={{ fontSize: 12 }}>
                           {c.phone ? `${c.phone} · ` : ""}
