@@ -128,6 +128,9 @@ export function Composer({
     directAmountMinor?: number;
     directItemName?: string;
     directQty?: number;
+    linkToStock?: boolean;
+    minStock?: number;
+    sellingPriceMinor?: number;
     discountMinor?: number;
     account: Wallet;
     paidMinor: number;
@@ -308,6 +311,14 @@ export function Composer({
     suggestedCode: string;
     newName: string;
     newCode: string;
+  } | null>(null);
+  const [purchaseProductPrompt, setPurchaseProductPrompt] = useState<{
+    itemName: string;
+    qty: number;
+    amountMinor: number;
+    paidMinor: number;
+    minStock: string;
+    sellingPrice: string;
   } | null>(null);
   const [account, setAccount] = useState<Wallet>(() => {
     if (editTx?.account) return editTx.account;
@@ -598,6 +609,34 @@ export function Composer({
             : paymentMode === "Credit"
               ? 0
               : toMinor(paidInput || "0");
+        const cleanDesc = purchaseItemDesc.trim();
+        const directAmountMinor =
+          lines.length === 0 ? toMinor(purchaseAmount || "0") : undefined;
+        const directQty =
+          lines.length === 0 ? Number(purchaseQty) || 1 : undefined;
+        const matchesExistingProduct =
+          Boolean(cleanDesc && book) &&
+          book!.products.some(
+            (p) => productDisplayName(p).toLowerCase() === cleanDesc.toLowerCase(),
+          );
+        if (
+          !editTx &&
+          lines.length === 0 &&
+          cleanDesc &&
+          (directAmountMinor || 0) > 0 &&
+          !matchesExistingProduct
+        ) {
+          setPurchaseProductPrompt({
+            itemName: cleanDesc,
+            qty: directQty || 1,
+            amountMinor: directAmountMinor || 0,
+            paidMinor,
+            minStock: String(book?.profile.defaultLowStock ?? 2),
+            sellingPrice: "",
+          });
+          setBusy(false);
+          return;
+        }
         await onSavePurchase({
           id: editTx?.id || undefined,
           date,
@@ -606,12 +645,10 @@ export function Composer({
           supplierKind: !partyId ? supplierKind : undefined,
           supplierPhone: !partyId ? supplierPhone.trim() || undefined : undefined,
           lines,
-          directAmountMinor:
-            lines.length === 0 ? toMinor(purchaseAmount || "0") : undefined,
-          directItemName:
-            lines.length === 0 ? purchaseItemDesc.trim() || undefined : undefined,
-          directQty:
-            lines.length === 0 ? Number(purchaseQty) || 1 : undefined,
+          directAmountMinor,
+          directItemName: lines.length === 0 ? cleanDesc || undefined : undefined,
+          directQty,
+          linkToStock: true,
           discountMinor: toMinor(discount || "0"),
           account,
           paidMinor,
@@ -2531,6 +2568,144 @@ export function Composer({
                           : "Save sale"}
         </button>
       </div>
+
+      {purchaseProductPrompt && (
+        <div
+          className="tour-backdrop"
+          style={{ zIndex: 120 }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !busy) {
+              setPurchaseProductPrompt(null);
+            }
+          }}
+        >
+          <section
+            className="tour-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add purchased item to Products"
+            style={{ maxWidth: 400 }}
+          >
+            <div className="stack" style={{ gap: 6 }}>
+              <h3 style={{ margin: 0, fontSize: 17 }}>
+                Add &ldquo;{purchaseProductPrompt.itemName}&rdquo; to Products?
+              </h3>
+              <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.45 }}>
+                Choose <strong>Yes</strong> to track stock automatically ({purchaseProductPrompt.qty} pcs) and get low-stock alerts, or <strong>No</strong> to keep it only as a purchase / raw material.
+              </p>
+            </div>
+
+            {!staffMode && (
+              <div className="form-grid" style={{ gap: 10 }}>
+                <label className="field">
+                  Alert when stock reaches
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={purchaseProductPrompt.minStock}
+                    onChange={(e) =>
+                      setPurchaseProductPrompt((prev) =>
+                        prev ? { ...prev, minStock: e.target.value } : prev,
+                      )
+                    }
+                  />
+                </label>
+                <label className="field">
+                  Selling price (optional)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={purchaseProductPrompt.sellingPrice}
+                    onChange={(e) =>
+                      setPurchaseProductPrompt((prev) =>
+                        prev ? { ...prev, sellingPrice: e.target.value } : prev,
+                      )
+                    }
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="between" style={{ gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={async () => {
+                  const pending = purchaseProductPrompt;
+                  setPurchaseProductPrompt(null);
+                  setBusy(true);
+                  try {
+                    await onSavePurchase({
+                      date,
+                      partyId: partyId || undefined,
+                      supplierName: !partyId ? supplierName.trim() || undefined : undefined,
+                      supplierKind: !partyId ? supplierKind : undefined,
+                      supplierPhone: !partyId ? supplierPhone.trim() || undefined : undefined,
+                      lines: [],
+                      directAmountMinor: pending.amountMinor,
+                      directItemName: pending.itemName,
+                      directQty: pending.qty,
+                      linkToStock: false,
+                      discountMinor: toMinor(discount || "0"),
+                      account,
+                      paidMinor: pending.paidMinor,
+                      note,
+                    });
+                  } catch (err) {
+                    setErr((err as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                No, purchase only
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={async () => {
+                  const pending = purchaseProductPrompt;
+                  setPurchaseProductPrompt(null);
+                  setBusy(true);
+                  try {
+                    await onSavePurchase({
+                      date,
+                      partyId: partyId || undefined,
+                      supplierName: !partyId ? supplierName.trim() || undefined : undefined,
+                      supplierKind: !partyId ? supplierKind : undefined,
+                      supplierPhone: !partyId ? supplierPhone.trim() || undefined : undefined,
+                      lines: [],
+                      directAmountMinor: pending.amountMinor,
+                      directItemName: pending.itemName,
+                      directQty: pending.qty,
+                      linkToStock: true,
+                      minStock: Number(pending.minStock) || 0,
+                      sellingPriceMinor: pending.sellingPrice
+                        ? toMinor(pending.sellingPrice)
+                        : 0,
+                      discountMinor: toMinor(discount || "0"),
+                      account,
+                      paidMinor: pending.paidMinor,
+                      note,
+                    });
+                  } catch (err) {
+                    setErr((err as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Yes, add to Products
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </form>
   );
 }

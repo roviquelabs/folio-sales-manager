@@ -1252,6 +1252,8 @@ export function recordPurchase(
     directItemName?: string;
     directQty?: number;
     linkToStock?: boolean;
+    minStock?: number;
+    sellingPriceMinor?: number;
     discountMinor?: number;
     account: Wallet;
     paidMinor?: number;
@@ -1275,17 +1277,21 @@ export function recordPurchase(
         (p) => productDisplayName(p).toLowerCase() === itemLabel.toLowerCase(),
       );
       if (!existing) {
+        const defaultMin = Math.max(0, Number(book.profile.defaultLowStock ?? 2));
         existing = {
           id: newId("item"),
           name: itemLabel,
           sku: generateSku(itemLabel, nextProducts),
-          category: "Raw Material",
+          category: "General",
           unit: "pcs",
           costMinor: unitMinor,
-          priceMinor: 0,
+          priceMinor: Math.max(0, input.sellingPriceMinor || 0),
           taxRate: 0,
           stock: 0,
-          minStock: 0,
+          minStock:
+            input.minStock !== undefined && Number.isFinite(Number(input.minStock))
+              ? Math.max(0, Number(input.minStock))
+              : defaultMin,
           trackStock: true,
           updatedAt: now,
         };
@@ -1397,7 +1403,19 @@ export function recordPurchase(
     initialPaidMinor: paidMinor,
     cogsMinor: 0,
     account: input.account,
-    note: input.note?.trim() || undefined,
+    note:
+      input.linkToStock === false && input.directItemName?.trim()
+        ? [
+            `${input.directItemName.trim()}${
+              input.directQty && Number(input.directQty) !== 1
+                ? ` (${input.directQty} pcs)`
+                : ""
+            }`,
+            input.note?.trim(),
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : input.note?.trim() || undefined,
     createdAt: now,
     updatedAt: now,
   };

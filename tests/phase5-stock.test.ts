@@ -107,3 +107,44 @@ test("Phase 5.2: defaultLowStock defaults to 2 and never overwrites existing per
   };
   assert.equal(book.products.find((p) => p.sku === "ITM-X")!.minStock, 7);
 });
+
+test("Direct purchase: linkToStock=false keeps raw material out of products; linkToStock=true tracks stock and low-stock alert", () => {
+  let book = createBook({ name: "Workshop", currency: "INR" });
+  book = { ...book, profile: { ...book.profile, defaultLowStock: 3 } };
+
+  // 1. Raw material / purchase only -> must NOT appear in products, name kept in note
+  book = recordPurchase(book, {
+    lines: [],
+    directItemName: "Packing Tape",
+    directQty: 4,
+    directAmountMinor: toMinor("400"),
+    linkToStock: false,
+    account: "Cash",
+    paidMinor: toMinor("400"),
+  });
+  assert.equal(book.products.length, 0);
+  assert.ok(book.transactions[0].note?.includes("Packing Tape"));
+  assert.ok(book.transactions[0].note?.includes("4 pcs"));
+
+  // 2. User chooses "Yes, add to Products" -> added with stock, cost, selling price, and low-stock limit
+  book = recordPurchase(book, {
+    lines: [],
+    directItemName: "Finished Mug",
+    directQty: 5,
+    directAmountMinor: toMinor("500"),
+    linkToStock: true,
+    minStock: 3,
+    sellingPriceMinor: toMinor("250"),
+    account: "Cash",
+    paidMinor: toMinor("500"),
+  });
+  assert.equal(book.products.length, 1);
+  const mug = book.products[0];
+  assert.equal(mug.name, "Finished Mug");
+  assert.equal(mug.category, "General");
+  assert.equal(mug.stock, 5);
+  assert.equal(mug.costMinor, toMinor("100"));
+  assert.equal(mug.priceMinor, toMinor("250"));
+  assert.equal(mug.minStock, 3);
+  assert.equal(mug.trackStock, true);
+});
