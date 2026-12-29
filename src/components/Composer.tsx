@@ -1191,7 +1191,7 @@ export function Composer({
                   <div>
                     <strong style={{ fontSize: 13 }}>Attributes &amp; values</strong>
                     <div className="muted" style={{ fontSize: 11.5 }}>
-                      Define custom attributes to generate all combinations automatically.
+                      An attribute is a property that makes each option different (for example: option type, pack, or grade).
                     </div>
                   </div>
                   <button
