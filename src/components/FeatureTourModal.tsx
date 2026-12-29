@@ -20,7 +20,7 @@ const WALKTHROUGH_STEPS = [
     eyebrow: "Step 1 · Home Dashboard",
     title: "Track real profit at a glance",
     desc: "View your live profit curve, cash & bank balances, and unpaid customer dues across Store, Instagram, WhatsApp, Amazon & Meesho.",
-    tip: "Tap + New sale (top right on PC, or the bottom-right + bubble on mobile) anytime to record an entry.",
+    tip: "Tap Sale or Purchase on Home, or use each tab's own Add button to record an entry.",
   },
   {
     icon: Package,
@@ -28,7 +28,7 @@ const WALKTHROUGH_STEPS = [
     bg: "rgba(48, 209, 88, 0.14)",
     eyebrow: "Step 2 · Stock & Smart SKUs",
     title: "Auto SKUs & optional inventory",
-    desc: "Every item & variant gets an automatic collision-free SKU. Stock tracking is optional—or add new items straight from the New Sale screen.",
+    desc: "Every item & variant gets an automatic collision-free SKU. Stock tracking is optional—or add new items straight from the Sale screen.",
     tip: "Open Stock in the sidebar or bottom dock to manage prices, variants, and low-stock alerts.",
   },
   {

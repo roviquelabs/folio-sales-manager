@@ -108,6 +108,34 @@ async function loadGis(): Promise<GIS> {
   return w.google!;
 }
 
+export async function silentRefreshGoogleToken(hintEmail = ""): Promise<string | null> {
+  if (!CLIENT_ID || !hintEmail) return null;
+  try {
+    const gis = await loadGis();
+    return await new Promise<string | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), 6000);
+      gis.accounts.oauth2
+        .initTokenClient({
+          client_id: CLIENT_ID,
+          scope: SCOPES,
+          include_granted_scopes: false,
+          hint: hintEmail,
+          error_callback: () => {
+            clearTimeout(timer);
+            resolve(null);
+          },
+          callback: (r: { access_token?: string }) => {
+            clearTimeout(timer);
+            resolve(r.access_token || null);
+          },
+        })
+        .requestAccessToken({ prompt: "" });
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function signInWithGoogle(hintEmail = ""): Promise<DriveSession> {
   if (!CLIENT_ID) {
     throw Error("Add VITE_GOOGLE_CLIENT_ID to .env.local to connect Google");
@@ -332,6 +360,20 @@ export async function syncBookNow(
 
   let working = local;
   let mergedAny = false;
+
+  // Fast path: single v2 file with no legacy changes and local revision >= remote revision
+  if (v2Files.length === 1 && legacyFiles.length === 0) {
+    const single = v2Files[0];
+    const singleRev = Number(single.appProperties?.rev || "0");
+    if (singleRev === local.rev) {
+      return { book: local, fileId: single.id, direction: "unchanged" };
+    }
+    if (singleRev < local.rev && single.appProperties?.syncEpoch === String(local.syncEpoch || 0)) {
+      const encoded = await encodeCompact([local]);
+      const saved = await cloud.upsertFile(token, local, encoded, single.id);
+      return { book: local, fileId: saved.id, direction: "pushed" };
+    }
+  }
 
   // Merge ALL matching v2 sync files (handles simultaneous creation on two upgraded devices)
   for (const vf of v2Files) {

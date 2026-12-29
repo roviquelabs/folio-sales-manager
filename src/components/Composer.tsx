@@ -161,6 +161,7 @@ export function Composer({
     currency: string;
     taxEnabled: boolean;
     taxId?: string;
+    defaultLowStock?: number;
     ownerName?: string;
     phone?: string;
     address?: string;
@@ -191,6 +192,13 @@ export function Composer({
   );
   const [taxId, setTaxId] = useState(
     mode === "Profile" ? book?.profile.taxId || "" : "",
+  );
+  const [defaultLowStock, setDefaultLowStock] = useState(
+    String(
+      mode === "Profile" && book?.profile.defaultLowStock !== undefined
+        ? book.profile.defaultLowStock
+        : 2,
+    ),
   );
   const [ownerName, setOwnerName] = useState(
     mode === "Profile" ? book?.profile.ownerName || "" : "",
@@ -514,6 +522,7 @@ export function Composer({
           currency,
           taxEnabled,
           taxId,
+          defaultLowStock: Math.max(0, Math.floor(Number(defaultLowStock) || 0)),
           ownerName: ownerName.trim() || undefined,
           phone: bizPhone.trim() || undefined,
           address: bizAddress.trim() || undefined,
@@ -740,6 +749,16 @@ export function Composer({
               <input value={taxId} onChange={(e) => setTaxId(e.target.value)} />
             </label>
           )}
+          <label className="field">
+            Alert when stock reaches?
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={defaultLowStock}
+              onChange={(e) => setDefaultLowStock(e.target.value)}
+            />
+          </label>
           {mode === "Profile" ? (
             <>
               <label className="field">

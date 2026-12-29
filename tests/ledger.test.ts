@@ -47,23 +47,23 @@ test("minor unit math stays exact without floating point drift", () => {
 });
 
 test("auto-generates unique name-inspired SKU IDs across variants and business types without collision", () => {
-  assert.equal(generateSku("Oud Reserve 50ml"), "OUD-RES-50ML-01");
-  assert.equal(generateSku("Rose Mist"), "ROS-MIS-01");
-  assert.equal(generateSku("Mareva", [], undefined, "8ml"), "MAR-8ML-01");
-  assert.equal(generateSku("Mareva", [], undefined, "6ml"), "MAR-6ML-01");
-  assert.equal(generateSku("Mareva", [], undefined, "30ml"), "MAR-30ML-01");
-  assert.equal(generateSku("Mareva Royal Elixir 30ml"), "MAR-ROY-30ML-01");
-  assert.equal(generateSku("Mareva Royal Elixir 6ml"), "MAR-ROY-6ML-01");
+  assert.equal(generateSku("Reserve Item 50ml"), "RES-ITE-50ML-01");
+  assert.equal(generateSku("Classic Item"), "CLA-ITE-01");
+  assert.equal(generateSku("Sample", [], undefined, "8ml"), "SAM-8ML-01");
+  assert.equal(generateSku("Sample", [], undefined, "6ml"), "SAM-6ML-01");
+  assert.equal(generateSku("Sample", [], undefined, "30ml"), "SAM-30ML-01");
+  assert.equal(generateSku("Sample Deluxe Pack 30ml"), "SAM-DEL-30ML-01");
+  assert.equal(generateSku("Sample Deluxe Pack 6ml"), "SAM-DEL-6ML-01");
   assert.equal(generateSku("Classic Cotton T-Shirt", [], undefined, "XL"), "CLA-COT-XL-01");
   assert.equal(generateSku("Organic Honey 500g"), "ORG-HON-500G-01");
 
-  let book = createBook({ name: "Odour Elixirs", businessType: "Perfume & Cosmetics" });
+  let book = createBook({ name: "Sample Store", businessType: "Retail & Wholesale" });
   for (const v of ["8ml", "6ml", "30ml"]) {
     book = addOrUpdateProduct(book, {
-      name: "Mareva",
+      name: "Sample",
       variant: v,
       sku: "",
-      category: "Attar",
+      category: "General",
       unit: "pcs",
       costMinor: toMinor("150"),
       priceMinor: toMinor("450"),
@@ -74,16 +74,16 @@ test("auto-generates unique name-inspired SKU IDs across variants and business t
   }
   const skus = book.products.map((p) => p.sku);
   assert.equal(new Set(skus).size, 3);
-  assert.ok(skus.includes("MAR-8ML-01"));
-  assert.ok(skus.includes("MAR-6ML-01"));
-  assert.ok(skus.includes("MAR-30ML-01"));
+  assert.ok(skus.includes("SAM-8ML-01"));
+  assert.ok(skus.includes("SAM-6ML-01"));
+  assert.ok(skus.includes("SAM-30ML-01"));
 
   // Duplicate variant increments cleanly
   book = addOrUpdateProduct(book, {
-    name: "Mareva",
+    name: "Sample",
     variant: "8ml",
     sku: "",
-    category: "Attar",
+    category: "General",
     unit: "pcs",
     costMinor: toMinor("150"),
     priceMinor: toMinor("450"),
@@ -91,14 +91,14 @@ test("auto-generates unique name-inspired SKU IDs across variants and business t
     stock: 5,
     minStock: 1,
   });
-  assert.equal(book.products[0].sku, "MAR-8ML-02");
+  assert.equal(book.products[0].sku, "SAM-8ML-02");
 
   // Manual duplicate SKU is rejected
   assert.throws(() =>
     addOrUpdateProduct(book, {
       name: "Another Item",
-      sku: "MAR-8ML-01",
-      category: "Attar",
+      sku: "SAM-8ML-01",
+      category: "General",
       unit: "pcs",
       costMinor: toMinor("100"),
       priceMinor: toMinor("200"),
@@ -110,11 +110,11 @@ test("auto-generates unique name-inspired SKU IDs across variants and business t
 });
 
 test("channel orders compute exact net profit after courier, commission and packaging", () => {
-  let book = createBook({ name: "Odour Elixirs", currency: "INR" });
+  let book = createBook({ name: "Sample Store", currency: "INR" });
   book = addOrUpdateProduct(book, {
-    name: "Oud 50ml",
-    sku: "OUD-50",
-    category: "Perfume",
+    name: "Item A",
+    sku: "ITM-50",
+    category: "General",
     unit: "pcs",
     costMinor: toMinor("400"),
     priceMinor: toMinor("1000"),
@@ -198,9 +198,9 @@ test("channel orders compute exact net profit after courier, commission and pack
 
 test("credit settlement, weighted average purchase, expense and sale return", () => {
   let book = createBook({ name: "Studio", currency: "INR" });
-  book = addParty(book, { name: "Aroma Supply", kind: "Supplier" });
+  book = addParty(book, { name: "Supply Co", kind: "Supplier" });
   book = addOrUpdateProduct(book, {
-    name: "Amber Oil",
+    name: "Item B",
     sku: "AMB",
     category: "Raw",
     unit: "pcs",
@@ -281,9 +281,9 @@ test("credit settlement, weighted average purchase, expense and sale return", ()
 test("untracked products sell without stock, customerName auto-adds party and deleteProduct removes cleanly", () => {
   let book = createBook({ name: "Folio Test" });
   book = addOrUpdateProduct(book, {
-    name: "Custom Perfume",
+    name: "Custom Item",
     sku: "",
-    category: "Perfume",
+    category: "General",
     unit: "pcs",
     costMinor: toMinor("200"),
     priceMinor: toMinor("600"),
@@ -329,14 +329,14 @@ test("untracked products sell without stock, customerName auto-adds party and de
   );
   assert.match(waUrl, /^https:\/\/wa\.me\/919876543210\?text=/);
   assert.ok(decodeURIComponent(waUrl).includes("Aarav Sharma"));
-  assert.ok(decodeURIComponent(waUrl).includes("Custom Perfume"));
+  assert.ok(decodeURIComponent(waUrl).includes("Custom Item"));
 
   book = deleteProduct(book, p.id);
   assert.equal(book.products.length, 0);
 });
 
 test("supplier ledgers track manufacturer/wholesaler paid vs balance due per business and link to stock", () => {
-  let bookA = createBook({ name: "Odour Elixirs" });
+  let bookA = createBook({ name: "Sample Store" });
   bookA = addOrUpdateProduct(bookA, {
     name: "50ml Bottle",
     sku: "BOT-50",
@@ -401,17 +401,17 @@ test("supplier ledgers track manufacturer/wholesaler paid vs balance due per bus
 
   // Direct purchase amount without pre-existing catalog item creates & links Stock item
   const bookC = recordPurchase(bookB, {
-    supplierName: "Attar Wholesaler",
+    supplierName: "General Wholesaler",
     supplierKind: "Wholesaler",
     lines: [],
     directAmountMinor: toMinor("1500"),
-    directItemName: "Sandalwood Oil",
+    directItemName: "Raw Material A",
     directQty: 3,
     account: "Cash",
     paidMinor: toMinor("500"),
   });
   assert.equal(bookC.products.length, 1);
-  assert.equal(bookC.products[0].name, "Sandalwood Oil");
+  assert.equal(bookC.products[0].name, "Raw Material A");
   assert.equal(bookC.products[0].stock, 3);
   const ledgersC = computeSupplierLedgers(bookC);
   assert.equal(ledgersC[0].totalPurchasedMinor, toMinor("1500"));
@@ -420,11 +420,11 @@ test("supplier ledgers track manufacturer/wholesaler paid vs balance due per bus
 
 test("deleting sales or products moves them to 7-day trash, adjusts stock, and supports recovery", () => {
   const t0 = Date.parse("2026-12-22T10:00:00.000Z");
-  let book = createBook({ name: "Odour Elixirs" });
+  let book = createBook({ name: "Sample Store" });
   book = addOrUpdateProduct(book, {
-    name: "Velvet Oud",
+    name: "Item C",
     sku: "VEL-30",
-    category: "Perfume",
+    category: "General",
     unit: "pcs",
     costMinor: toMinor("300"),
     priceMinor: toMinor("900"),
@@ -500,11 +500,11 @@ test("deleting sales or products moves them to 7-day trash, adjusts stock, and s
 });
 
 test("updating sales, purchases, expenses, and parties preserves stock & ledger integrity and supports party trash recovery", () => {
-  let book = createBook({ name: "Odour Elixirs" });
+  let book = createBook({ name: "Sample Store" });
   book = addOrUpdateProduct(book, {
     name: "Rose Elixir",
     sku: "ROS-1",
-    category: "Perfume",
+    category: "General",
     unit: "pcs",
     costMinor: toMinor("200"),
     priceMinor: toMinor("600"),
@@ -677,11 +677,11 @@ test("universal PDF invoice renders business name without logo and leaves empty 
 });
 
 test("customer accounts assign unique IDs, search by name/phone/ID, handle duplicate names, and track paid vs due", () => {
-  let book = createBook({ name: "Odour Elixirs", currency: "INR" });
+  let book = createBook({ name: "Sample Store", currency: "INR" });
   book = addOrUpdateProduct(book, {
-    name: "Oud Mist",
+    name: "Item D",
     sku: "OUD-01",
-    category: "Perfume",
+    category: "General",
     unit: "pcs",
     costMinor: toMinor("150"),
     priceMinor: toMinor("500"),

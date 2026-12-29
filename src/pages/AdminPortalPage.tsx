@@ -162,7 +162,7 @@ export function AdminPortalPage({
     email: string,
     plan: "lifetime" | "1y" | "1m" | "trial" | "revoked",
     notes?: string,
-  ) {
+  ): Promise<boolean> {
     setSubmitting(true);
     setActionMsg("");
     setIssuedCode("");
@@ -185,11 +185,19 @@ export function AdminPortalPage({
       };
       if (!res.ok) throw new Error(data.error || "Update failed.");
       if (data.licenseCode) setIssuedCode(data.licenseCode);
+      if (data.user) {
+        setUsers((prev) => {
+          const rest = prev.filter((u) => u.email !== data.user!.email);
+          return [data.user!, ...rest];
+        });
+      }
       setActionMsg(`Updated ${email} → ${plan.toUpperCase()}`);
       onToast(`Updated ${email} to ${plan}`);
       await loadDirectory();
+      return true;
     } catch (ex) {
       setAuthErr((ex as Error).message || "Could not update user.");
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -201,9 +209,15 @@ export function AdminPortalPage({
       setAuthErr("Enter user's Gmail / email address.");
       return;
     }
-    await updateAccess(grantEmail.trim().toLowerCase(), grantPlan, grantNotes);
-    setGrantEmail("");
-    setGrantNotes("");
+    const ok = await updateAccess(
+      grantEmail.trim().toLowerCase(),
+      grantPlan,
+      grantNotes,
+    );
+    if (ok) {
+      setGrantEmail("");
+      setGrantNotes("");
+    }
   }
 
   async function handleDeleteUser(email: string) {
