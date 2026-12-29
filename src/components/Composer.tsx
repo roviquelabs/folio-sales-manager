@@ -1101,7 +1101,7 @@ export function Composer({
                     );
                   }
                 }}
-                placeholder="e.g. Vivo T1, Cotton T-Shirt, Classic Item"
+                placeholder="Enter product name"
               />
             </label>
           </div>
@@ -1121,7 +1121,7 @@ export function Composer({
               <div>
                 <strong style={{ fontSize: 13.5 }}>Does this product have variants?</strong>
                 <div className="muted" style={{ fontSize: 12 }}>
-                  Sizes, RAM/storage, volumes, colors — each tracked independently.
+                  Track each option with its own price, stock, and SKU.
                 </div>
               </div>
               <div className="strip" style={{ gap: 6 }}>
@@ -1260,7 +1260,7 @@ export function Composer({
                         Variant name
                         <input
                           required
-                          placeholder="e.g. 6GB / 128GB, Size M, 50ml"
+                          placeholder="Enter variant name"
                           value={row.variant}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1273,7 +1273,7 @@ export function Composer({
                       <label className="field">
                         SKU (optional)
                         <input
-                          placeholder="Auto from name"
+                          placeholder="Enter SKU (optional)"
                           value={row.sku}
                           onChange={(e) => {
                             const val = e.target.value.toUpperCase();
@@ -1290,7 +1290,7 @@ export function Composer({
                             type="number"
                             step="0.01"
                             min="0"
-                            placeholder="0.00"
+                            placeholder="Enter purchase price"
                             value={row.cost}
                             onChange={(e) => {
                               const val = e.target.value;
@@ -1307,7 +1307,7 @@ export function Composer({
                           type="number"
                           step="0.01"
                           min="0"
-                          placeholder="0.00"
+                          placeholder="Enter selling price"
                           value={row.price}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1323,7 +1323,7 @@ export function Composer({
                           type="number"
                           step="0.001"
                           min="0"
-                          placeholder="0"
+                          placeholder="Enter quantity"
                           value={row.stock}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1374,7 +1374,7 @@ export function Composer({
                       );
                     }
                   }}
-                  placeholder="e.g. 8ml, 30ml, XL, 500g"
+                  placeholder="Enter variant name"
                 />
               </label>
               {!staffMode && (
@@ -2367,7 +2367,7 @@ export function Composer({
                       <input
                         value={quickProdVariant}
                         onChange={(e) => setQuickProdVariant(e.target.value)}
-                        placeholder="8ml, 30ml, Large…"
+                        placeholder="Enter variant name"
                       />
                     </label>
                     <label className="field">
