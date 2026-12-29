@@ -12,7 +12,6 @@ import {
 import {
   Building2,
   ChevronRight,
-  CreditCard,
   Home,
   Info,
   LayoutGrid,
@@ -74,7 +73,7 @@ import {
   evaluateSubscription,
   loadOrStartSubscription,
   loadPendingCashfreeOrder,
-  syncAccountEntitlement,
+  syncAccountEntitlementDetailed,
   verifyCashfreeOrderReturn,
   type PaidPlanId,
   type SubscriptionRecord,
@@ -317,6 +316,10 @@ export function App() {
   const [subRecord, setSubRecord] = useState<SubscriptionRecord>(() =>
     loadOrStartSubscription(localStorage.getItem("ledgerlyEmail") || undefined),
   );
+  const [entitlementState, setEntitlementState] = useState<
+    "idle" | "checking" | "verified" | "error"
+  >("idle");
+  const [entitlementError, setEntitlementError] = useState("");
   const [lang, setLangState] = useState<LangCode>(() => getSavedLang());
   const [toast, setToast] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -412,18 +415,38 @@ export function App() {
     }
   }, [activeEmail]);
 
-  useEffect(() => {
+  const runEntitlementSync = useCallback(async () => {
     if (!activeEmail || !session?.token) return;
+    setEntitlementState("checking");
+    setEntitlementError("");
     const currentSub = loadOrStartSubscription(activeEmail);
-    void syncAccountEntitlement({
+    const res = await syncAccountEntitlementDetailed({
       email: activeEmail,
       googleToken: session.token,
       name: session.user.name,
       record: currentSub,
-    }).then((synced) => {
-      if (synced) setSubRecord(synced);
+      onRefreshToken: async () => {
+        const refreshed = await silentRefreshGoogleToken(activeEmail);
+        if (refreshed) {
+          setSession((prev) => (prev ? { ...prev, token: refreshed } : prev));
+        }
+        return refreshed;
+      },
     });
+    if (res.ok) {
+      setSubRecord(res.record);
+      setEntitlementState("verified");
+      setEntitlementError("");
+    } else {
+      setEntitlementState("error");
+      setEntitlementError(res.error);
+    }
   }, [activeEmail, session?.token, session?.user.name]);
+
+  useEffect(() => {
+    if (!activeEmail || !session?.token) return;
+    void runEntitlementSync();
+  }, [activeEmail, session?.token, runEntitlementSync]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -1073,93 +1096,93 @@ export function App() {
           ))}
         </nav>
 
-        <div className="stack" style={{ gap: 8 }}>
-          <button
-            type="button"
-            className={
-              subStatus.state === "active-lifetime"
-                ? "btn btn-sm"
-                : "btn btn-sm btn-accent"
-            }
-            style={{ justifyContent: "space-between" }}
-            onClick={() => setShowPlans(true)}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <CreditCard size={14} />
-              {subStatus.state === "active-lifetime"
-                ? "Lifetime Free"
-                : subStatus.state === "active-paid"
-                  ? "Folio Pro"
-                  : "Upgrade · Pro"}
-            </span>
-            <small style={{ opacity: 0.9, fontSize: 11 }}>
-              {subStatus.state === "active-lifetime"
-                ? "VIP"
-                : subStatus.state === "active-paid"
-                  ? `${subStatus.daysLeft}d`
-                  : `${subStatus.daysLeft}d trial`}
-            </small>
-          </button>
+        <div className="stack" style={{ gap: 6 }}>
+          <div className="account-card">
+            <button
+              type="button"
+              className="account-card-head"
+              onClick={() => setTab("Settings")}
+            >
+              <span className="avatar">
+                {session?.user.picture ? (
+                  <img src={session.user.picture} alt="" />
+                ) : (
+                  avatarText
+                )}
+              </span>
+              <span className="account-card-meta">
+                <strong className="account-card-name">
+                  {session?.user.name || "Google Sync"}
+                </strong>
+                <small className="account-card-email">
+                  {session?.user.email || lastEmail || "Local workspace"}
+                </small>
+              </span>
+            </button>
+            <div className="account-card-plan">
+              {entitlementState === "checking" ? (
+                <span className="plan-pill">Checking plan…</span>
+              ) : entitlementState === "error" ? (
+                <>
+                  <span
+                    className="plan-pill is-error"
+                    title={entitlementError || "Couldn't verify plan"}
+                  >
+                    Couldn&apos;t verify plan
+                  </span>
+                  <button
+                    type="button"
+                    className="plan-text-btn"
+                    onClick={() => void runEntitlementSync()}
+                  >
+                    Retry
+                  </button>
+                </>
+              ) : subStatus.state === "active-lifetime" ? (
+                <span className="plan-pill is-owner">
+                  {subRecord.isAdmin ? "Owner" : "Pro"}
+                </span>
+              ) : subStatus.state === "active-paid" ? (
+                <>
+                  <span className="plan-pill is-pro">Pro</span>
+                  <button
+                    type="button"
+                    className="plan-text-btn"
+                    onClick={() => setShowPlans(true)}
+                  >
+                    {subStatus.daysLeft}d left
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="plan-pill">{subStatus.daysLeft}d trial</span>
+                  <button
+                    type="button"
+                    className="plan-text-btn"
+                    onClick={() => setShowPlans(true)}
+                  >
+                    Upgrade
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
           {Boolean(subRecord.isAdmin) && (
             <button
               type="button"
-              className="btn btn-sm"
-              style={{ justifyContent: "flex-start" }}
+              className="nav-btn"
               onClick={() => setShowAdmin(true)}
             >
-              <Shield size={14} />
+              <Shield size={16} />
               <span>Admin Portal</span>
             </button>
           )}
           <button
             type="button"
-            className="account-chip"
-            onClick={() => setTab("Settings")}
-          >
-            <span className="avatar">
-              {session?.user.picture ? (
-                <img src={session.user.picture} alt="" />
-              ) : (
-                avatarText
-              )}
-            </span>
-            <span
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                minWidth: 0,
-              }}
-            >
-              <strong
-                style={{
-                  fontSize: 12.5,
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {session?.user.name || "Google Sync"}
-              </strong>
-              <small
-                className="muted"
-                style={{
-                  fontSize: 11,
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {session?.user.email || lastEmail || "Local workspace"}
-              </small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            style={{ justifyContent: "flex-start" }}
+            className="nav-btn"
             onClick={signOut}
           >
-            <LogOut size={15} />
+            <LogOut size={16} />
             <span>Log out</span>
           </button>
         </div>
@@ -1311,7 +1334,9 @@ export function App() {
             </div>
           )}
 
-          {subStatus.state === "active-trial" && (
+          {subStatus.state === "active-trial" &&
+            entitlementState !== "checking" &&
+            entitlementState !== "error" && (
             <button
               type="button"
               className={`trial-strip${subStatus.daysLeft <= 2 ? " is-soon" : ""}`}
@@ -1857,20 +1882,46 @@ export function App() {
               style={{
                 borderTop: "1px solid var(--line)",
                 paddingTop: 12,
+                justifyContent: "space-between",
               }}
             >
-              {subStatus.state !== "active-lifetime" && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-accent"
-                  onClick={() => {
-                    setShowMore(false);
-                    setShowPlans(true);
-                  }}
-                >
-                  <CreditCard size={14} />
-                  {subStatus.state === "active-paid" ? "Folio Pro" : "Upgrade"}
-                </button>
+              {entitlementState === "checking" ? (
+                <span className="plan-pill">Checking plan…</span>
+              ) : entitlementState === "error" ? (
+                <span className="strip" style={{ gap: 6 }}>
+                  <span className="plan-pill is-error">Couldn&apos;t verify plan</span>
+                  <button
+                    type="button"
+                    className="plan-text-btn"
+                    onClick={() => void runEntitlementSync()}
+                  >
+                    Retry
+                  </button>
+                </span>
+              ) : subStatus.state === "active-lifetime" ? (
+                <span className="plan-pill is-owner">
+                  {subRecord.isAdmin ? "Owner" : "Pro"}
+                </span>
+              ) : (
+                <span className="strip" style={{ gap: 6 }}>
+                  <span className={`plan-pill${subStatus.state === "active-paid" ? " is-pro" : ""}`}>
+                    {subStatus.state === "active-paid"
+                      ? `Pro · ${subStatus.daysLeft}d`
+                      : `${subStatus.daysLeft}d trial`}
+                  </span>
+                  {subStatus.state === "active-trial" && (
+                    <button
+                      type="button"
+                      className="plan-text-btn"
+                      onClick={() => {
+                        setShowMore(false);
+                        setShowPlans(true);
+                      }}
+                    >
+                      Upgrade
+                    </button>
+                  )}
+                </span>
               )}
               {Boolean(subRecord.isAdmin) && (
                 <button

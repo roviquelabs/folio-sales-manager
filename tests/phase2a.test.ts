@@ -492,6 +492,46 @@ test("Phase 2A.5: production CORS allows Android/iOS/Electron origins safely wit
       );
       assert.equal(rUser.statusCode, 200);
       assert.equal(rUser.body?.isAdmin, false);
+
+      // Same-origin browser POST (e.g. https://folio-sales-manager.vercel.app) works even if ALLOWED_ORIGINS is empty
+      const prevAllowed = process.env.ALLOWED_ORIGINS;
+      delete process.env.ALLOWED_ORIGINS;
+      try {
+        const rSameOrigin = makeRes();
+        await entMod.default(
+          {
+            method: "POST",
+            headers: {
+              origin: "https://folio-sales-manager.vercel.app",
+              host: "folio-sales-manager.vercel.app",
+              authorization: "Bearer admin-tok",
+              "x-forwarded-for": "10.9.0.3",
+            },
+            body: {},
+          },
+          rSameOrigin,
+        );
+        assert.equal(rSameOrigin.statusCode, 200);
+        assert.equal(rSameOrigin.body?.isAdmin, true);
+
+        const rEvilCross = makeRes();
+        await entMod.default(
+          {
+            method: "POST",
+            headers: {
+              origin: "https://attacker.example.com",
+              host: "folio-sales-manager.vercel.app",
+              authorization: "Bearer admin-tok",
+              "x-forwarded-for": "10.9.0.4",
+            },
+            body: {},
+          },
+          rEvilCross,
+        );
+        assert.equal(rEvilCross.statusCode, 403);
+      } finally {
+        if (prevAllowed !== undefined) process.env.ALLOWED_ORIGINS = prevAllowed;
+      }
     } finally {
       if (origKvUrl === undefined) delete process.env.KV_REST_API_URL;
       else process.env.KV_REST_API_URL = origKvUrl;
@@ -510,5 +550,97 @@ test("Phase 2A.5: production CORS allows Android/iOS/Electron origins safely wit
     else process.env.OWNER_EMAILS = origOwners;
     if (origClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
     else process.env.GOOGLE_CLIENT_ID = origClientId;
+  }
+});
+
+test("Entitlement sync: owner gets lifetime with isAdmin, 401 refreshes token and retries once, 503 returns error state", async () => {
+  const { syncAccountEntitlementDetailed } = await import("../src/core/subscription.ts");
+  const baseRecord = {
+    scope: "owner@example.com",
+    plan: "trial" as const,
+    trialStartedAt: "2026-12-22T00:00:00.000Z",
+    trialEndsAt: "2026-12-29T00:00:00.000Z",
+    updatedAt: "2026-12-22T00:00:00.000Z",
+  };
+
+  // 1. Owner gets lifetime + isAdmin
+  const ownerRes = await syncAccountEntitlementDetailed({
+    email: "owner@example.com",
+    googleToken: "tok-owner",
+    record: baseRecord,
+    entitlementUrlOverride: "https://example.com/api/entitlement",
+    fetchImpl: (async () =>
+      new Response(
+        JSON.stringify({
+          email: "owner@example.com",
+          plan: "lifetime",
+          revoked: false,
+          isAdmin: true,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as typeof fetch,
+  });
+  assert.equal(ownerRes.ok, true);
+  if (ownerRes.ok) {
+    assert.equal(ownerRes.record.plan, "lifetime");
+    assert.equal(ownerRes.record.isAdmin, true);
+  }
+
+  // 2. 401 triggers silent token refresh and retries once
+  const seenAuth: string[] = [];
+  let refreshCalls = 0;
+  const retryRes = await syncAccountEntitlementDetailed({
+    email: "owner@example.com",
+    googleToken: "expired-tok",
+    record: baseRecord,
+    entitlementUrlOverride: "https://example.com/api/entitlement",
+    onRefreshToken: async () => {
+      refreshCalls += 1;
+      return "fresh-tok";
+    },
+    fetchImpl: (async (_url: string | URL, init?: RequestInit) => {
+      const auth = String((init?.headers as Record<string, string>)?.Authorization || "");
+      seenAuth.push(auth);
+      if (auth === "Bearer expired-tok") {
+        return new Response(JSON.stringify({ error: "Expired" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          email: "owner@example.com",
+          plan: "lifetime",
+          revoked: false,
+          isAdmin: true,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch,
+  });
+  assert.equal(refreshCalls, 1);
+  assert.deepEqual(seenAuth, ["Bearer expired-tok", "Bearer fresh-tok"]);
+  assert.equal(retryRes.ok, true);
+  if (retryRes.ok) {
+    assert.equal(retryRes.record.plan, "lifetime");
+    assert.equal(retryRes.refreshedToken, "fresh-tok");
+  }
+
+  // 3. 503 returns explicit error state (never silently pretends trial)
+  const errRes = await syncAccountEntitlementDetailed({
+    email: "owner@example.com",
+    googleToken: "tok-owner",
+    record: baseRecord,
+    entitlementUrlOverride: "https://example.com/api/entitlement",
+    fetchImpl: (async () =>
+      new Response(JSON.stringify({ error: "Service unavailable" }), {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch,
+  });
+  assert.equal(errRes.ok, false);
+  if (!errRes.ok) {
+    assert.equal(errRes.status, 503);
+    assert.ok(errRes.error.includes("503"));
   }
 });

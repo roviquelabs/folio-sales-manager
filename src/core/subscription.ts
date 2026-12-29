@@ -549,11 +549,15 @@ export async function verifyCashfreeOrderReturn(options: {
   return withRef;
 }
 
+export type EntitlementSyncResult =
+  | { ok: true; record: SubscriptionRecord; refreshedToken?: string }
+  | { ok: false; status?: number; error: string };
+
 /**
  * Syncs authoritative server entitlement (/api/entitlement) for logged-in emails
- * so admin-granted Lifetime Free VIPs, Cashfree plans, and revocations apply automatically.
+ * with optional silent token refresh retry on 401 and explicit error status reporting.
  */
-export async function syncAccountEntitlement(options: {
+export async function syncAccountEntitlementDetailed(options: {
   email?: string;
   googleToken?: string;
   name?: string;
@@ -561,30 +565,62 @@ export async function syncAccountEntitlement(options: {
   record: SubscriptionRecord;
   entitlementUrlOverride?: string;
   fetchImpl?: typeof fetch;
-}): Promise<SubscriptionRecord | null> {
+  onRefreshToken?: () => Promise<string | null>;
+}): Promise<EntitlementSyncResult> {
   const email = (options.email || "").trim().toLowerCase();
-  if (!email || !email.includes("@")) return null;
-  const googleToken = (options.googleToken || "").trim();
-  if (!googleToken) return null;
+  if (!email || !email.includes("@")) {
+    return { ok: false, error: "Sign in with Google to verify plan." };
+  }
+  let token = (options.googleToken || "").trim();
+  if (!token) {
+    return { ok: false, status: 401, error: "Google sign-in token missing." };
+  }
 
   const endpoint = (options.entitlementUrlOverride ?? ENTITLEMENT_API_URL).trim();
   const fetcher = options.fetchImpl || globalThis.fetch;
-  if (!endpoint || !fetcher) return null;
+  if (!endpoint || !fetcher) {
+    return { ok: false, error: "Plan verification endpoint unavailable." };
+  }
 
-  try {
-    const res = await fetcher(endpoint, {
+  const requestEntitlement = (bearerToken: string) =>
+    fetcher(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${googleToken}`,
+        Authorization: `Bearer ${bearerToken}`,
       },
       body: JSON.stringify({
         name: options.name,
         businessName: options.businessName,
       }),
     });
+
+  let refreshedToken: string | undefined;
+  try {
+    let res = await requestEntitlement(token);
+    if (res.status === 401 && options.onRefreshToken) {
+      const nextToken = (await options.onRefreshToken())?.trim() || "";
+      if (nextToken) {
+        token = nextToken;
+        refreshedToken = nextToken;
+        res = await requestEntitlement(token);
+      }
+    }
+
     const ct = res.headers.get("content-type") || "";
-    if (!res.ok || !ct.includes("application/json")) return null;
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error:
+          res.status === 401
+            ? "Google session expired."
+            : `Server error (${res.status}).`,
+      };
+    }
+    if (!ct.includes("application/json")) {
+      return { ok: false, status: res.status, error: "Unexpected server response." };
+    }
 
     const data = (await res.json()) as {
       plan?: SubscriptionPlanId | "revoked";
@@ -605,16 +641,17 @@ export async function syncAccountEntitlement(options: {
         updatedAt: new Date().toISOString(),
       };
       saveSubscriptionRecord(next);
-      return next;
+      return { ok: true, record: next, refreshedToken };
     }
 
     if (data.licenseCode && (data.plan === "lifetime" || data.plan === "1m" || data.plan === "1y")) {
       try {
-        return await verifyAndActivateCode({
+        const activated = await verifyAndActivateCode({
           code: data.licenseCode,
           record: { ...options.record, revoked: false, isAdmin },
           email,
         });
+        return { ok: true, record: activated, refreshedToken };
       } catch {
         // Fall through to apply the verified server plan directly if local public key differs
       }
@@ -629,7 +666,7 @@ export async function syncAccountEntitlement(options: {
         updatedAt: new Date().toISOString(),
       };
       saveSubscriptionRecord(next);
-      return next;
+      return { ok: true, record: next, refreshedToken };
     }
 
     if ((data.plan === "1m" || data.plan === "1y") && data.activeUntil) {
@@ -642,7 +679,7 @@ export async function syncAccountEntitlement(options: {
         updatedAt: new Date().toISOString(),
       };
       saveSubscriptionRecord(next);
-      return next;
+      return { ok: true, record: next, refreshedToken };
     }
 
     if (data.plan === "trial" && data.trialEndsAt) {
@@ -657,10 +694,25 @@ export async function syncAccountEntitlement(options: {
         updatedAt: new Date().toISOString(),
       };
       saveSubscriptionRecord(next);
-      return next;
+      return { ok: true, record: next, refreshedToken };
     }
+
+    return { ok: false, error: "Invalid plan response from server." };
   } catch {
-    // Offline or serverless not mounted locally — keep local entitlement
+    return { ok: false, error: "Couldn't reach plan server." };
   }
-  return null;
+}
+
+export async function syncAccountEntitlement(options: {
+  email?: string;
+  googleToken?: string;
+  name?: string;
+  businessName?: string;
+  record: SubscriptionRecord;
+  entitlementUrlOverride?: string;
+  fetchImpl?: typeof fetch;
+  onRefreshToken?: () => Promise<string | null>;
+}): Promise<SubscriptionRecord | null> {
+  const res = await syncAccountEntitlementDetailed(options);
+  return res.ok ? res.record : null;
 }
