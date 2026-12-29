@@ -72,9 +72,9 @@ import { loadPinRecord, type PinRecord } from "./core/pin.ts";
 import {
   evaluateSubscription,
   loadOrStartSubscription,
-  loadPendingCashfreeOrder,
+  loadPendingDodoOrder,
   syncAccountEntitlementDetailed,
-  verifyCashfreeOrderReturn,
+  verifyDodoPaymentReturn,
   type PaidPlanId,
   type SubscriptionRecord,
 } from "./core/subscription.ts";
@@ -380,33 +380,34 @@ export function App() {
     setSubRecord(currentSub);
 
     const params = new URLSearchParams(window.location.search);
-    const cfOrderId = params.get("cf_order_id");
-    const planParam = params.get("plan");
-    const cfEmail = params.get("cf_email") || undefined;
-    const pending = loadPendingCashfreeOrder();
-    const orderToCheck = cfOrderId || pending?.orderId;
+    const dodoPaymentId = params.get("payment_id");
+    const dodoPlanParam = params.get("dodo_plan");
+    const dodoEmail = params.get("dodo_email") || undefined;
+    const pending = loadPendingDodoOrder();
+    const paymentToCheck = dodoPaymentId || pending?.paymentId;
     const planToCheck =
-      planParam === "1m" || planParam === "1y"
-        ? (planParam as PaidPlanId)
+      dodoPlanParam === "1m" || dodoPlanParam === "1y"
+        ? (dodoPlanParam as PaidPlanId)
         : pending?.plan;
 
-    if (orderToCheck && planToCheck) {
-      void verifyCashfreeOrderReturn({
-        orderId: orderToCheck,
+    if (paymentToCheck && planToCheck) {
+      void verifyDodoPaymentReturn({
+        paymentId: paymentToCheck,
         plan: planToCheck,
         record: currentSub,
-        email: activeEmail || cfEmail || pending?.email,
+        email: activeEmail || dodoEmail || pending?.email,
       })
         .then((activated) => {
           if (activated) {
             setSubRecord(activated);
             setShowPlans(false);
-            setToast("Subscription activated via Cashfree");
-            if (cfOrderId) {
+            setToast("Subscription activated via Dodo Payments");
+            if (dodoPaymentId) {
               const clean = new URL(window.location.href);
-              clean.searchParams.delete("cf_order_id");
-              clean.searchParams.delete("plan");
-              clean.searchParams.delete("cf_email");
+              clean.searchParams.delete("payment_id");
+              clean.searchParams.delete("status");
+              clean.searchParams.delete("dodo_plan");
+              clean.searchParams.delete("dodo_email");
               window.history.replaceState({}, "", clean.toString());
             }
           }
@@ -2475,7 +2476,7 @@ export function App() {
             businessName={book.profile.name}
             onActivated={(next) => {
               setSubRecord(next);
-              setToast("Subscription activated via Cashfree");
+              setToast("Subscription activated via Dodo Payments");
             }}
             onClose={() => setShowPlans(false)}
           />

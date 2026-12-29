@@ -27,10 +27,10 @@ export const SUBSCRIPTION_PLANS: Record<PaidPlanId, PlanInfo> = {
   "1y": {
     id: "1y",
     label: "1 Year",
-    priceInr: 1499,
+    priceInr: 1599,
     durationDays: 365,
-    subtitle: "₹125/mo equiv · 365 days",
-    savingsBadge: "Save 37%",
+    subtitle: "₹133/mo equiv · 365 days",
+    savingsBadge: "Save 33%",
   },
 };
 
@@ -94,9 +94,53 @@ const CASHFREE_VERIFY_URL = resolveApiUrl(
 export const CASHFREE_CREATE_ORDER_URL = resolveApiUrl(
   env.VITE_CASHFREE_CREATE_ORDER_URL || "/api/cashfree-create-order",
 );
+export const DODO_CREATE_CHECKOUT_URL = resolveApiUrl(
+  env.VITE_DODO_CREATE_CHECKOUT_URL || "/api/dodo-create-checkout",
+);
+export const DODO_VERIFY_URL = resolveApiUrl(
+  env.VITE_DODO_VERIFY_URL || "/api/dodo-verify",
+);
 export const ENTITLEMENT_API_URL = resolveApiUrl(
   env.VITE_ENTITLEMENT_API_URL || "/api/entitlement",
 );
+
+const PENDING_DODO_ORDER_KEY = "folioPendingDodoOrder";
+
+export type PendingDodoOrder = {
+  paymentId?: string;
+  sessionId?: string;
+  plan: PaidPlanId;
+  email?: string;
+  createdAt: string;
+};
+
+export function savePendingDodoOrder(order: PendingDodoOrder): void {
+  const store = getStorage();
+  if (!store) return;
+  store.setItem(PENDING_DODO_ORDER_KEY, JSON.stringify(order));
+}
+
+export function loadPendingDodoOrder(): PendingDodoOrder | null {
+  const store = getStorage();
+  if (!store) return null;
+  const raw = store.getItem(PENDING_DODO_ORDER_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as PendingDodoOrder;
+    if (parsed.plan === "1m" || parsed.plan === "1y") {
+      return parsed;
+    }
+  } catch {
+    // ignore malformed pending record
+  }
+  return null;
+}
+
+export function clearPendingDodoOrder(): void {
+  const store = getStorage();
+  if (!store) return;
+  store.removeItem(PENDING_DODO_ORDER_KEY);
+}
 
 const PENDING_CF_ORDER_KEY = "folioPendingCfOrder";
 
@@ -505,6 +549,77 @@ export function getCashfreeCheckoutInfo(
     url: `mailto:${COMPANY_EMAIL}?subject=${subject}&body=${body}`,
     plan: info,
   };
+}
+
+export async function verifyDodoPaymentReturn(options: {
+  paymentId: string;
+  plan: PaidPlanId;
+  record: SubscriptionRecord;
+  email?: string;
+  verifyUrlOverride?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<SubscriptionRecord | null> {
+  const endpoint = (options.verifyUrlOverride ?? DODO_VERIFY_URL).trim();
+  if (!endpoint || !options.paymentId) return null;
+  const fetcher = options.fetchImpl || globalThis.fetch;
+  if (!fetcher) return null;
+
+  const sep = endpoint.includes("?") ? "&" : "?";
+  const url = `${endpoint}${sep}${new URLSearchParams({
+    payment_id: options.paymentId,
+    plan: options.plan,
+    ...(options.email ? { email: options.email } : {}),
+  }).toString()}`;
+
+  const res = await fetcher(url, { cache: "no-store" });
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    paid?: boolean;
+    plan?: PaidPlanId;
+    licenseCode?: string;
+  };
+  if (!data.paid) return null;
+
+  let next: SubscriptionRecord;
+  if (data.licenseCode) {
+    try {
+      next = await verifyAndActivateCode({
+        code: data.licenseCode,
+        record: options.record,
+        email: options.email,
+      });
+    } catch {
+      const planId = data.plan === "1m" || data.plan === "1y" ? data.plan : options.plan;
+      const now = Date.now();
+      next = {
+        ...options.record,
+        plan: planId,
+        revoked: false,
+        activatedAt: new Date(now).toISOString(),
+        activeUntil: new Date(now + SUBSCRIPTION_PLANS[planId].durationDays * DAY_MS).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+      };
+    }
+  } else {
+    const planId = data.plan === "1m" || data.plan === "1y" ? data.plan : options.plan;
+    const now = Date.now();
+    next = {
+      ...options.record,
+      plan: planId,
+      revoked: false,
+      activatedAt: new Date(now).toISOString(),
+      activeUntil: new Date(now + SUBSCRIPTION_PLANS[planId].durationDays * DAY_MS).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+    };
+  }
+
+  const withRef: SubscriptionRecord = {
+    ...next,
+    paymentRef: options.paymentId,
+  };
+  saveSubscriptionRecord(withRef);
+  clearPendingDodoOrder();
+  return withRef;
 }
 
 export async function verifyCashfreeOrderReturn(options: {

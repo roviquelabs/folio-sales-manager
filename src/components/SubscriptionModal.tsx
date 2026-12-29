@@ -10,12 +10,12 @@ import {
   X,
 } from "lucide-react";
 import { APP_ORG } from "../core/appMeta.ts";
-import { launchCashfreeCheckout } from "../core/cashfreeSdk.ts";
+import { launchDodoCheckout } from "../core/dodo.ts";
 import {
   SUBSCRIPTION_PLANS,
-  loadPendingCashfreeOrder,
+  loadPendingDodoOrder,
   verifyAndActivateCode,
-  verifyCashfreeOrderReturn,
+  verifyDodoPaymentReturn,
   type PaidPlanId,
   type SubscriptionRecord,
   type SubscriptionStatus,
@@ -57,7 +57,7 @@ export function SubscriptionModal({
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [okMsg, setOkMsg] = useState("");
-  const pendingOrder = loadPendingCashfreeOrder();
+  const pendingOrder = loadPendingDodoOrder();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -69,32 +69,31 @@ export function SubscriptionModal({
 
   const activePlan = SUBSCRIPTION_PLANS[selectedPlan];
 
-  async function handleStartCashfree() {
+  async function handleStartDodo() {
     setErr("");
     setOkMsg("");
     setPaying(true);
     try {
-      await launchCashfreeCheckout({
+      await launchDodoCheckout({
         plan: selectedPlan,
         email,
-        phone,
         name: businessName,
       });
     } catch (ex) {
-      setErr((ex as Error).message || "Could not launch Cashfree checkout.");
+      setErr((ex as Error).message || "Could not launch Dodo Payments checkout.");
     } finally {
       setPaying(false);
     }
   }
 
   async function handleVerifyPending() {
-    if (!pendingOrder) return;
+    if (!pendingOrder?.paymentId) return;
     setErr("");
     setOkMsg("");
     setVerifying(true);
     try {
-      const updated = await verifyCashfreeOrderReturn({
-        orderId: pendingOrder.orderId,
+      const updated = await verifyDodoPaymentReturn({
+        paymentId: pendingOrder.paymentId,
         plan: pendingOrder.plan,
         record,
         email: email || pendingOrder.email,
@@ -106,7 +105,7 @@ export function SubscriptionModal({
         setErr("Payment is still pending or not confirmed yet. Retry in a moment.");
       }
     } catch (ex) {
-      setErr((ex as Error).message || "Could not verify Cashfree payment.");
+      setErr((ex as Error).message || "Could not verify Dodo payment.");
     } finally {
       setVerifying(false);
     }
@@ -188,7 +187,7 @@ export function SubscriptionModal({
             </span>
           </div>
           <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
-            Start with 7 days free, then pick a simple plan. Instant automated unlock via Cashfree—zero waiting.
+            Start with 7 days free, then pick a simple plan. Instant automated unlock via Dodo Payments—zero waiting.
           </p>
         </div>
 
@@ -257,10 +256,10 @@ export function SubscriptionModal({
           </label>
         </div>
 
-        {pendingOrder && (
+        {pendingOrder?.paymentId && (
           <div className="info-banner" style={{ margin: 0 }}>
             <span>
-              Pending Cashfree order <code>{pendingOrder.orderId}</code>
+              Pending Dodo payment <code>{pendingOrder.paymentId}</code>
             </span>
             <button
               type="button"
@@ -291,18 +290,18 @@ export function SubscriptionModal({
           className="btn btn-accent"
           style={{ width: "100%", minHeight: 48, justifyContent: "center", fontSize: 15 }}
           disabled={paying}
-          onClick={() => void handleStartCashfree()}
+          onClick={() => void handleStartDodo()}
         >
           <CreditCard size={17} />
           {paying
-            ? "Opening Cashfree Gateway…"
-            : `Continue to Cashfree · ₹${activePlan.priceInr.toLocaleString("en-IN")}`}
+            ? "Opening Dodo Checkout…"
+            : `Continue to Dodo Payments · ₹${activePlan.priceInr.toLocaleString("en-IN")}`}
         </button>
 
         <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
           <small className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5 }}>
             <ShieldCheck size={13} />
-            Secured by Cashfree · {APP_ORG}
+            Secured by Dodo Payments · {APP_ORG}
           </small>
           <button
             type="button"

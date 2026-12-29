@@ -12,12 +12,12 @@ import {
   Sparkles,
 } from "lucide-react";
 import { APP_ORG } from "../core/appMeta.ts";
-import { launchCashfreeCheckout } from "../core/cashfreeSdk.ts";
+import { launchDodoCheckout } from "../core/dodo.ts";
 import {
   SUBSCRIPTION_PLANS,
-  loadPendingCashfreeOrder,
+  loadPendingDodoOrder,
   verifyAndActivateCode,
-  verifyCashfreeOrderReturn,
+  verifyDodoPaymentReturn,
   type PaidPlanId,
   type SubscriptionRecord,
   type SubscriptionStatus,
@@ -27,7 +27,7 @@ import { BrandWordmark } from "./UI.tsx";
 const PAYWALL_HIGHLIGHTS = [
   "Unlimited invoices, sales, purchases & PDF billing",
   "Automatic Google Drive sync across all your devices",
-  "Instant automated activation via Cashfree UPI / Cards",
+  "Instant automated activation via Dodo Payments",
 ];
 
 export function PaywallLockScreen({
@@ -59,36 +59,35 @@ export function PaywallLockScreen({
   const [exporting, setExporting] = useState(false);
   const [err, setErr] = useState("");
   const [infoMsg, setInfoMsg] = useState("");
-  const pendingOrder = loadPendingCashfreeOrder();
+  const pendingOrder = loadPendingDodoOrder();
 
   const activePlan = SUBSCRIPTION_PLANS[selectedPlan];
 
-  async function handleStartCashfree() {
+  async function handleStartDodo() {
     setErr("");
     setInfoMsg("");
     setPaying(true);
     try {
-      await launchCashfreeCheckout({
+      await launchDodoCheckout({
         plan: selectedPlan,
         email,
-        phone,
         name: businessName,
       });
     } catch (ex) {
-      setErr((ex as Error).message || "Could not launch Cashfree checkout.");
+      setErr((ex as Error).message || "Could not launch Dodo Payments checkout.");
     } finally {
       setPaying(false);
     }
   }
 
   async function handleVerifyPending() {
-    if (!pendingOrder) return;
+    if (!pendingOrder?.paymentId) return;
     setErr("");
     setInfoMsg("");
     setBusy(true);
     try {
-      const updated = await verifyCashfreeOrderReturn({
-        orderId: pendingOrder.orderId,
+      const updated = await verifyDodoPaymentReturn({
+        paymentId: pendingOrder.paymentId,
         plan: pendingOrder.plan,
         record,
         email: email || pendingOrder.email,
@@ -99,7 +98,7 @@ export function PaywallLockScreen({
         setErr("Payment is not confirmed yet. Complete payment or try again shortly.");
       }
     } catch (ex) {
-      setErr((ex as Error).message || "Could not verify Cashfree payment.");
+      setErr((ex as Error).message || "Could not verify Dodo payment.");
     } finally {
       setBusy(false);
     }
@@ -168,8 +167,8 @@ export function PaywallLockScreen({
           </h2>
           <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
             {status.state === "revoked"
-              ? "Your access was paused by the administrator. Subscribe via Cashfree or contact Rovique Labs—you can export your backup anytime."
-              : "Your 7-day free trial has ended. Subscribe below via Cashfree for instant automated unlock, or export your backup anytime."}
+              ? "Your access was paused by the administrator. Subscribe via Dodo Payments or contact Rovique Labs—you can export your backup anytime."
+              : "Your 7-day free trial has ended. Subscribe below via Dodo Payments for instant automated unlock, or export your backup anytime."}
           </p>
         </div>
 
@@ -238,10 +237,10 @@ export function PaywallLockScreen({
           </label>
         </div>
 
-        {pendingOrder && (
+        {pendingOrder?.paymentId && (
           <div className="info-banner" style={{ margin: 0 }}>
             <span>
-              Pending order <code>{pendingOrder.orderId}</code>
+              Pending payment <code>{pendingOrder.paymentId}</code>
             </span>
             <button
               type="button"
@@ -260,12 +259,12 @@ export function PaywallLockScreen({
           className="btn btn-accent"
           style={{ width: "100%", minHeight: 48, justifyContent: "center", fontSize: 15 }}
           disabled={paying}
-          onClick={() => void handleStartCashfree()}
+          onClick={() => void handleStartDodo()}
         >
           <CreditCard size={17} />
           {paying
-            ? "Opening Cashfree Gateway…"
-            : `Continue to Cashfree · ₹${activePlan.priceInr.toLocaleString("en-IN")}`}
+            ? "Opening Dodo Checkout…"
+            : `Continue to Dodo Payments · ₹${activePlan.priceInr.toLocaleString("en-IN")}`}
         </button>
 
         {err && (
@@ -285,7 +284,7 @@ export function PaywallLockScreen({
         <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
           <small className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5 }}>
             <ShieldCheck size={13} />
-            Secured by Cashfree · {APP_ORG}
+            Secured by Dodo Payments · {APP_ORG}
           </small>
           <button
             type="button"

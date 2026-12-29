@@ -143,7 +143,7 @@ test("Cashfree checkout URL builder and optional return verification endpoint wo
     url1yOverride: "",
   });
   assert.equal(cf1yFallback.configured, false);
-  assert.equal(cf1yFallback.plan.priceInr, 1499);
+  assert.equal(cf1yFallback.plan.priceInr, 1599);
   assert.ok(cf1yFallback.url.startsWith("mailto:roviquelabs@gmail.com"));
 
   // Mock server verification returning invalid code should reject cleanly, or unconfigured returns null

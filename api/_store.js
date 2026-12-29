@@ -313,11 +313,13 @@ export async function getAllUsers() {
     }
   }
 
-  const users = [...map.values()].sort((a, b) =>
-    String(b.updatedAt || b.createdAt || "").localeCompare(
-      String(a.updatedAt || a.createdAt || ""),
-    ),
-  );
+  const users = [...map.values()]
+    .filter((u) => u && typeof u === "object" && typeof u.email === "string")
+    .sort((a, b) =>
+      String(b.updatedAt || b.createdAt || "").localeCompare(
+        String(a.updatedAt || a.createdAt || ""),
+      ),
+    );
   return { users, persistence };
 }
 
