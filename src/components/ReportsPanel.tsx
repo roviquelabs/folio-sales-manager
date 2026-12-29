@@ -7,11 +7,10 @@ import {
   computeDailyClosingExpected,
   computeDueReminders,
   computeGstSummary,
-  computeProductPerformance,
-  computeRepeatCustomers,
   defaultReminderMessage,
   type ExportKind,
 } from "../core/reports.ts";
+import { computeBusinessInsights, type InsightsRange } from "../core/insights.ts";
 import type { DailyClosing, LedgerBook } from "../core/types.ts";
 
 export function ReportsPanel({
@@ -27,6 +26,7 @@ export function ReportsPanel({
   const [section, setSection] = useState<"Insights" | "Reminders" | "Closing" | "Export" | "GST">(
     "Insights",
   );
+  const [insightsRange, setInsightsRange] = useState<InsightsRange>("30d");
   const [draftMessages, setDraftMessages] = useState<Record<string, string>>({});
   const [exportKind, setExportKind] = useState<ExportKind>("sales");
   const [fromDate, setFromDate] = useState("");
@@ -37,8 +37,10 @@ export function ReportsPanel({
   const [closingNote, setClosingNote] = useState("");
   const [msg, setMsg] = useState("");
 
-  const perf = useMemo(() => computeProductPerformance(book), [book]);
-  const repeats = useMemo(() => computeRepeatCustomers(book), [book]);
+  const insights = useMemo(
+    () => computeBusinessInsights(book, { range: insightsRange, todayIso: todayISO() }),
+    [book, insightsRange],
+  );
   const dues = useMemo(() => computeDueReminders(book, todayISO()), [book]);
   const gstRows = useMemo(() => computeGstSummary(book), [book]);
   const expected = useMemo(
@@ -94,27 +96,240 @@ export function ReportsPanel({
       </div>
 
       {section === "Insights" && (
-        <div className="stack" style={{ gap: 12 }}>
-          <div>
-            <strong style={{ fontSize: 13.5 }}>Best &amp; slow sellers</strong>
-            {perf.length ? (
+        <div className="stack" style={{ gap: 14 }}>
+          <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
+            <small className="muted" style={{ fontSize: 12.5 }}>
+              Today: <strong>{formatMoney(insights.todayRevenueMinor, ccy)}</strong> · 7d:{" "}
+              <strong>{formatMoney(insights.weekRevenueMinor, ccy)}</strong> · 30d:{" "}
+              <strong>{formatMoney(insights.monthRevenueMinor, ccy)}</strong>
+            </small>
+            <div className="strip" style={{ gap: 4 }}>
+              {(
+                [
+                  ["7d", "7d"],
+                  ["30d", "30d"],
+                  ["90d", "90d"],
+                  ["all", "All"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`btn btn-sm ${insightsRange === id ? "btn-primary" : ""}`}
+                  style={{ minHeight: 34, padding: "0 10px", fontSize: 12 }}
+                  onClick={() => setInsightsRange(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div
+            className="kpi-grid"
+            style={{ gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 10 }}
+          >
+            <div className="kpi-tile">
+              <span className="muted" style={{ fontSize: 12 }}>Revenue</span>
+              <strong>{formatMoney(insights.revenueMinor, ccy)}</strong>
+              {insights.salesGrowthPct !== null && (
+                <small
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    color: insights.salesGrowthPct >= 0 ? "var(--green)" : "var(--red)",
+                  }}
+                >
+                  {insights.salesGrowthPct >= 0 ? "↑" : "↓"} {Math.abs(insights.salesGrowthPct)}% vs prev
+                </small>
+              )}
+            </div>
+            <div className="kpi-tile">
+              <span className="muted" style={{ fontSize: 12 }}>Avg order</span>
+              <strong>{formatMoney(insights.avgOrderValueMinor, ccy)}</strong>
+              <small className="muted" style={{ fontSize: 11.5 }}>
+                {insights.orderCount} sale{insights.orderCount === 1 ? "" : "s"}
+              </small>
+            </div>
+            <div className="kpi-tile">
+              <span className="muted" style={{ fontSize: 12 }}>Receivable</span>
+              <strong>{formatMoney(insights.totalOutstandingMinor, ccy)}</strong>
+              <small className="muted" style={{ fontSize: 11.5 }}>
+                {insights.outstandingCustomerCount} due
+              </small>
+            </div>
+            {!staffMode && (
+              <>
+                <div className="kpi-tile">
+                  <span className="muted" style={{ fontSize: 12 }}>Gross profit</span>
+                  <strong style={{ color: insights.grossProfitMinor >= 0 ? "var(--green)" : "var(--red)" }}>
+                    {formatMoney(insights.grossProfitMinor, ccy)}
+                  </strong>
+                  {insights.grossMarginPct !== null && (
+                    <small className="muted" style={{ fontSize: 11.5 }}>
+                      {insights.grossMarginPct}% margin
+                    </small>
+                  )}
+                </div>
+                <div className="kpi-tile">
+                  <span className="muted" style={{ fontSize: 12 }}>Net profit</span>
+                  <strong style={{ color: insights.netProfitMinor >= 0 ? "var(--green)" : "var(--red)" }}>
+                    {formatMoney(insights.netProfitMinor, ccy)}
+                  </strong>
+                  <small className="muted" style={{ fontSize: 11.5 }}>
+                    Exp {formatMoney(insights.expensesMinor, ccy)}
+                  </small>
+                </div>
+              </>
+            )}
+          </div>
+
+          {insights.trend.length > 0 && (() => {
+            const maxVal = Math.max(
+              1,
+              ...insights.trend.map((pt) => Math.max(pt.revenueMinor, pt.expenseMinor)),
+            );
+            return (
+              <div style={{ paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+                <div className="between" style={{ marginBottom: 8, gap: 8 }}>
+                  <strong style={{ fontSize: 13.5 }}>Sales &amp; expense trend</strong>
+                  <small className="muted" style={{ fontSize: 11.5 }}>
+                    Blue: Sales · Red: Expenses
+                  </small>
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: `repeat(${insights.trend.length}, minmax(0, 1fr))`,
+                    gap: 6,
+                    alignItems: "end",
+                    height: 88,
+                  }}
+                >
+                  {insights.trend.map((pt) => (
+                    <div
+                      key={pt.label}
+                      title={`${pt.label}: Sales ${formatMoney(pt.revenueMinor, ccy)}, Exp ${formatMoney(pt.expenseMinor, ccy)}`}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 4,
+                        height: "100%",
+                        justifyContent: "flex-end",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 68, width: "100%", justifyContent: "center" }}>
+                        <div
+                          style={{
+                            width: "40%",
+                            maxWidth: 16,
+                            height: `${Math.max(pt.revenueMinor > 0 ? 6 : 0, Math.round((pt.revenueMinor / maxVal) * 100))}%`,
+                            background: "var(--accent)",
+                            borderRadius: 4,
+                          }}
+                        />
+                        {pt.expenseMinor > 0 && (
+                          <div
+                            style={{
+                              width: "40%",
+                              maxWidth: 16,
+                              height: `${Math.max(6, Math.round((pt.expenseMinor / maxVal) * 100))}%`,
+                              background: "var(--red)",
+                              borderRadius: 4,
+                              opacity: 0.75,
+                            }}
+                          />
+                        )}
+                      </div>
+                      <small className="muted" style={{ fontSize: 10 }}>
+                        {pt.label.slice(-5)}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {(insights.alerts.length > 0 || insights.recommendations.length > 0) && (
+            <div className="stack" style={{ gap: 8, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+              <strong style={{ fontSize: 13.5 }}>Smart alerts &amp; recommendations</strong>
+              {insights.alerts.map((a) => (
+                <div
+                  key={a.id}
+                  style={{
+                    padding: "9px 12px",
+                    borderRadius: 12,
+                    border: "1px solid var(--line)",
+                    background: "var(--bg)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 2,
+                  }}
+                >
+                  <strong
+                    style={{
+                      fontSize: 13,
+                      color:
+                        a.severity === "warn"
+                          ? "var(--amber)"
+                          : a.severity === "good"
+                            ? "var(--green)"
+                            : "var(--ink)",
+                    }}
+                  >
+                    {a.title}
+                  </strong>
+                  <small className="muted" style={{ fontSize: 12 }}>
+                    {a.detail}
+                  </small>
+                </div>
+              ))}
+              {!staffMode && insights.recommendations.length > 0 && (
+                <ul className="muted" style={{ margin: "2px 0 0", paddingLeft: 18, fontSize: 12.5, lineHeight: 1.55 }}>
+                  {insights.recommendations.map((rec) => (
+                    <li key={rec}>{rec}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <div style={{ paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+            <strong style={{ fontSize: 13.5 }}>Best sellers</strong>
+            {insights.topProducts.length ? (
               <div className="row-list" style={{ marginTop: 6 }}>
-                {perf.slice(0, 6).map((row) => (
+                {insights.topProducts.slice(0, 6).map((row) => (
                   <div
                     key={row.productId}
                     className="between"
                     style={{ padding: "8px 0", borderTop: "1px solid var(--line)", gap: 8 }}
                   >
-                    <div>
+                    <div style={{ minWidth: 0 }}>
                       <strong style={{ fontSize: 13.5 }}>{row.productName}</strong>
                       <div className="muted" style={{ fontSize: 12 }}>
-                        {row.qtySold} sold
+                        {row.qtySold} sold · {formatMoney(row.revenueMinor, ccy)}
+                        {row.changePct !== null && (
+                          <span style={{ color: row.changePct >= 0 ? "var(--green)" : "var(--red)" }}>
+                            {" "}
+                            ({row.changePct >= 0 ? "+" : ""}
+                            {row.changePct}%)
+                          </span>
+                        )}
                       </div>
                     </div>
                     {!staffMode && (
-                      <strong style={{ color: row.profitMinor >= 0 ? "var(--green)" : "var(--red)" }}>
-                        {formatMoney(row.profitMinor, ccy)}
-                      </strong>
+                      <div style={{ textAlign: "right" }}>
+                        <strong style={{ color: row.profitMinor >= 0 ? "var(--green)" : "var(--red)", fontSize: 13 }}>
+                          {formatMoney(row.profitMinor, ccy)}
+                        </strong>
+                        {row.marginPct !== null && (
+                          <div className="muted" style={{ fontSize: 11.5 }}>
+                            {row.marginPct}%
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}
@@ -126,26 +341,48 @@ export function ReportsPanel({
             )}
           </div>
 
-          <div style={{ paddingTop: 10, borderTop: "1px solid var(--line)" }}>
-            <strong style={{ fontSize: 13.5 }}>Repeat customers</strong>
-            {repeats.length ? (
+          {insights.slowMovingProducts.length > 0 && (
+            <div style={{ paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+              <strong style={{ fontSize: 13.5 }}>Slow-moving stock (0 sales in period)</strong>
               <div className="row-list" style={{ marginTop: 6 }}>
-                {repeats.slice(0, 5).map((r) => (
+                {insights.slowMovingProducts.slice(0, 5).map((row) => (
                   <div
-                    key={r.partyId}
+                    key={row.productId}
+                    className="between"
+                    style={{ padding: "6px 0", borderTop: "1px solid var(--line)", gap: 8 }}
+                  >
+                    <span style={{ fontSize: 13 }}>{row.productName}</span>
+                    <span className="badge">{row.stock} in stock</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div style={{ paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+            <strong style={{ fontSize: 13.5 }}>Top customers</strong>
+            {insights.topCustomers.length ? (
+              <div className="row-list" style={{ marginTop: 6 }}>
+                {insights.topCustomers.slice(0, 5).map((c) => (
+                  <div
+                    key={c.partyId}
                     className="between"
                     style={{ padding: "8px 0", borderTop: "1px solid var(--line)", gap: 8 }}
                   >
-                    <span>
-                      <strong>{r.name}</strong> · {r.orders} orders
-                    </span>
-                    <strong>{formatMoney(r.totalSpentMinor, ccy)}</strong>
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ fontSize: 13.5 }}>{c.name}</strong>
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        {c.orders} order{c.orders === 1 ? "" : "s"} · Last {c.lastSaleDate}
+                        {c.outstandingMinor > 0 && ` · Due ${formatMoney(c.outstandingMinor, ccy)}`}
+                      </div>
+                    </div>
+                    <strong>{formatMoney(c.revenueMinor, ccy)}</strong>
                   </div>
                 ))}
               </div>
             ) : (
               <p className="muted" style={{ margin: "6px 0 0" }}>
-                No repeat customers yet.
+                No customer sales yet.
               </p>
             )}
           </div>
