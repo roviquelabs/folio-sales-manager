@@ -442,3 +442,61 @@ export async function downloadInvoicePDF(
   const doc = await buildInvoicePDF(profile, tx, party);
   doc.save(`${tx.number}.pdf`);
 }
+
+export async function printInvoicePDF(
+  profile: BusinessProfile,
+  tx: Transaction,
+  party?: Party,
+): Promise<"printed" | "downloaded"> {
+  const doc = await buildInvoicePDF(profile, tx, party);
+  const blob = doc.output("blob");
+  const url = URL.createObjectURL(blob);
+  const win = typeof window !== "undefined" ? window.open(url, "_blank", "noopener,noreferrer") : null;
+  if (!win) {
+    doc.save(`${tx.number}.pdf`);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return "downloaded";
+  }
+  win.addEventListener("load", () => {
+    try {
+      win.focus();
+      win.print();
+    } catch {
+      // user can still print from PDF viewer toolbar
+    }
+  });
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return "printed";
+}
+
+export async function shareInvoicePDF(
+  profile: BusinessProfile,
+  tx: Transaction,
+  party?: Party,
+): Promise<"shared" | "downloaded" | "cancelled"> {
+  const doc = await buildInvoicePDF(profile, tx, party);
+  const blob = doc.output("blob");
+  const fileName = `${tx.number}.pdf`;
+  const nav = typeof navigator !== "undefined" ? navigator : undefined;
+  if (nav && typeof File !== "undefined" && typeof nav.share === "function") {
+    const file = new File([blob], fileName, { type: "application/pdf" });
+    const canShare =
+      typeof nav.canShare === "function" ? nav.canShare({ files: [file] }) : true;
+    if (canShare) {
+      try {
+        await nav.share({
+          title: `Invoice ${tx.number}`,
+          text: `Invoice ${tx.number} from ${profile.name}`,
+          files: [file],
+        });
+        return "shared";
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") {
+          return "cancelled";
+        }
+      }
+    }
+  }
+  doc.save(fileName);
+  return "downloaded";
+}

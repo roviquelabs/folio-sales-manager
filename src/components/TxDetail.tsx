@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, MessageCircle, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Download, MessageCircle, Pencil, Printer, RotateCcw, Share2, Trash2 } from "lucide-react";
 import { formatMoney, toMinor } from "../core/money.ts";
 import { orderProfitMinor, type ReturnSaleOptions } from "../core/ledger.ts";
 import { buildWhatsAppInvoiceUrl } from "../core/whatsapp.ts";
@@ -222,6 +222,46 @@ export function TxDetail({
             >
               <Download size={14} />
               Invoice PDF
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setErr("");
+                void import("../core/pdf.ts").then(async (m) => {
+                  const res = await m.printInvoicePDF(
+                    profile,
+                    tx,
+                    parties?.find((p) => p.id === tx.partyId),
+                  );
+                  if (res === "downloaded") {
+                    setErr("Popup blocked — downloaded PDF instead.");
+                  }
+                });
+              }}
+            >
+              <Printer size={14} />
+              Print
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setErr("");
+                void import("../core/pdf.ts").then(async (m) => {
+                  const res = await m.shareInvoicePDF(
+                    profile,
+                    tx,
+                    parties?.find((p) => p.id === tx.partyId),
+                  );
+                  if (res === "downloaded") {
+                    setErr("PDF downloaded — attach it in WhatsApp or email to share.");
+                  }
+                });
+              }}
+            >
+              <Share2 size={14} />
+              Share PDF
             </button>
             {waPhone.trim() && (
               <button
