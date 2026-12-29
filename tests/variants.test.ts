@@ -4,115 +4,90 @@ import {
   addOrUpdateProduct,
   addProductWithVariants,
   createBook,
+  recordPurchase,
   recordSaleOrOrder,
   returnSale,
 } from "../src/core/ledger.ts";
 import { toMinor } from "../src/core/money.ts";
+import { decodeCompact, encodeCompact } from "../src/storage/compact.ts";
 import {
+  archiveVariantSafely,
   filterProductsByStockAndQuery,
+  generateAttributeCombinations,
   groupProductsByParent,
+  isProductReferencedInHistory,
+  renameAttributeInDefs,
+  renameAttributeValueInDefs,
 } from "../src/core/variants.ts";
 
-test("Variants: create 2 variants and 10 variants, sell one, return, and preserve isolation", () => {
-  let book = createBook({ name: "Electronics", currency: "INR" });
+test("Variants: flexible attribute generation, duplicate prevention, rename, regeneration preserves SKU/price/stock", () => {
+  let attrs = [
+    {
+      id: "attr_1",
+      name: "Option A",
+      values: [
+        { id: "v_a1", value: "Val 1" },
+        { id: "v_a2", value: "Val 2" },
+        { id: "v_dup", value: "val 1" }, // duplicate value (case-insensitive)
+      ],
+    },
+    {
+      id: "attr_2",
+      name: "Option B",
+      values: [
+        { id: "v_b1", value: "Type X" },
+        { id: "v_b2", value: "Type Y" },
+      ],
+    },
+  ];
 
-  // 2 variants
-  book = addProductWithVariants(book, {
-    name: "Phone T1",
-    category: "Electronics",
-    unit: "pcs",
-    variants: [
-      { variant: "6GB / 128GB", costMinor: toMinor("11000"), priceMinor: toMinor("13999"), stock: 5, minStock: 2 },
-      { variant: "8GB / 128GB", costMinor: toMinor("12000"), priceMinor: toMinor("14999"), stock: 3, minStock: 2 },
-    ],
-  });
-  assert.equal(book.products.length, 2);
-  const v6 = book.products.find((p) => p.variant === "6GB / 128GB")!;
-  const v8 = book.products.find((p) => p.variant === "8GB / 128GB")!;
-  assert.notEqual(v6.sku, v8.sku);
+  // 2 unique x 2 unique = 4 combinations (duplicate ignored!)
+  const firstGen = generateAttributeCombinations(attrs, [], "3");
+  assert.equal(firstGen.length, 4);
 
-  // Sell 2 units of 8GB/128GB ONLY
-  book = recordSaleOrOrder(book, {
-    date: "2026-12-29",
-    type: "Sale",
-    channel: "In store",
-    customerName: "Buyer",
-    lines: [
-      {
-        productId: v8.id,
-        productName: `${v8.name} · ${v8.variant}`,
-        qty: 2,
-        unitPriceMinor: v8.priceMinor,
-        unitCostMinor: v8.costMinor,
-        discountMinor: 0,
-        taxRate: 0,
-      },
-    ],
-    account: "UPI",
-    paidMinor: toMinor("29998"),
-  });
+  // User fills SKU, purchase price, selling price, and stock on first combo
+  firstGen[0] = {
+    ...firstGen[0],
+    sku: "CUST-SKU-1",
+    cost: "100",
+    price: "250",
+    stock: "12",
+    minStock: "4",
+  };
 
-  // Verify ONLY v8 decreased; v6 untouched
-  assert.equal(book.products.find((p) => p.id === v8.id)!.stock, 1);
-  assert.equal(book.products.find((p) => p.id === v6.id)!.stock, 5);
+  // Remove duplicate test entry, rename attribute and value (stable IDs stay the same!)
+  attrs[0] = { ...attrs[0], values: attrs[0].values.filter((v) => v.id !== "v_dup") };
+  attrs = renameAttributeInDefs(attrs, "attr_1", "Primary Option");
+  attrs = renameAttributeValueInDefs(attrs, "attr_1", "v_a1", "Val 1 Renamed");
 
-  // Edit v8 selling price -> historical sale snapshot MUST remain ₹29,998
+  // Add a 3rd value to Option B and regenerate combinations
+  attrs[1] = {
+    ...attrs[1],
+    values: [...attrs[1].values, { id: "v_b3", value: "Type Z" }],
+  };
+  const regen = generateAttributeCombinations(attrs, firstGen, "3");
+  assert.equal(regen.length, 6);
+
+  // Renamed combination MUST preserve its SKU, cost, selling price, stock, and low-stock limit!
+  const preserved = regen.find(
+    (r) => r.valueIds.includes("v_a1") && r.valueIds.includes("v_b1"),
+  )!;
+  assert.equal(preserved.variant, "Val 1 Renamed / Type X");
+  assert.equal(preserved.sku, "CUST-SKU-1");
+  assert.equal(preserved.cost, "100");
+  assert.equal(preserved.price, "250");
+  assert.equal(preserved.stock, "12");
+  assert.equal(preserved.minStock, "4");
+});
+
+test("Variants: same-name unrelated products never merge, filtered totals stay accurate, archive preserves history, compact/Drive preserves metadata", async () => {
+  let book = createBook({ name: "Universal Store", currency: "INR" });
+
+  // Two UNRELATED products with the EXACT same name
   book = addOrUpdateProduct(book, {
-    id: v8.id,
-    name: v8.name,
-    variant: v8.variant,
-    sku: v8.sku,
-    category: v8.category,
-    unit: v8.unit,
-    costMinor: v8.costMinor,
-    priceMinor: toMinor("15999"),
-    taxRate: 0,
-    stock: 1,
-    minStock: 2,
-  });
-  const sale = book.transactions[0];
-  assert.equal(sale.totalMinor, toMinor("29998"));
-  assert.equal(sale.lines[0].unitPriceMinor, toMinor("14999"));
-
-  // Return sale -> restores ONLY v8 back to 3
-  book = returnSale(book, sale.id, { mode: "refund", account: "UPI" });
-  assert.equal(book.products.find((p) => p.id === v8.id)!.stock, 3);
-  assert.equal(book.products.find((p) => p.id === v6.id)!.stock, 5);
-
-  // 10 variants on another product (clothing/shoes/universal)
-  book = addProductWithVariants(book, {
-    name: "Shoe Runner",
-    category: "Footwear",
-    unit: "pair",
-    variants: Array.from({ length: 10 }, (_, i) => ({
-      variant: `Size ${i + 5}`,
-      costMinor: toMinor("800"),
-      priceMinor: toMinor("1500"),
-      stock: i === 0 ? 0 : i === 1 ? 1 : 6,
-      minStock: 2,
-    })),
-  });
-  assert.equal(book.products.length, 12);
-
-  // Grouping summary
-  const groups = groupProductsByParent(book.products);
-  const runnerGroup = groups.find((g) => g.parentName === "Shoe Runner")!;
-  assert.equal(runnerGroup.hasMultipleVariants, true);
-  assert.equal(runnerGroup.variants.length, 10);
-  assert.equal(runnerGroup.outOfStockCount, 1);
-  assert.equal(runnerGroup.lowStockCount, 1);
-  assert.equal(runnerGroup.totalStock, 0 + 1 + 8 * 6);
-
-  // Filtering & SKU search
-  assert.equal(filterProductsByStockAndQuery(book.products, "", "out_of_stock").length, 1);
-  assert.equal(filterProductsByStockAndQuery(book.products, "", "low_stock").length, 1);
-  assert.equal(filterProductsByStockAndQuery(book.products, v8.sku, "all").length, 1);
-
-  // Non-variant legacy product still works cleanly
-  book = addOrUpdateProduct(book, {
-    name: "Plain Notebook",
-    sku: "NB-01",
-    category: "Stationery",
+    name: "Standard Item",
+    sku: "STD-ONE",
+    category: "Category A",
     unit: "pcs",
     costMinor: toMinor("50"),
     priceMinor: toMinor("100"),
@@ -120,7 +95,119 @@ test("Variants: create 2 variants and 10 variants, sell one, return, and preserv
     stock: 10,
     minStock: 2,
   });
-  const nbGroup = groupProductsByParent(book.products).find((g) => g.parentName === "Plain Notebook")!;
-  assert.equal(nbGroup.hasMultipleVariants, false);
-  assert.equal(nbGroup.totalStock, 10);
+  book = addOrUpdateProduct(book, {
+    name: "Standard Item",
+    sku: "STD-TWO",
+    category: "Category B",
+    unit: "pcs",
+    costMinor: toMinor("80"),
+    priceMinor: toMinor("200"),
+    taxRate: 0,
+    stock: 4,
+    minStock: 2,
+  });
+
+  const unrelatedGroups = groupProductsByParent(book.products);
+  assert.equal(unrelatedGroups.length, 2, "Unrelated same-name products must never merge");
+
+  // One parent product with 3 linked variants using stable parentProductId & attributes
+  const attrs = [
+    {
+      id: "attr_opt",
+      name: "Option",
+      values: [
+        { id: "val_1", value: "One" },
+        { id: "val_2", value: "Two" },
+        { id: "val_3", value: "Three" },
+      ],
+    },
+  ];
+  book = addProductWithVariants(book, {
+    parentProductId: "grp_demo_1",
+    name: "Multi Item",
+    category: "General",
+    unit: "pcs",
+    variantAttributes: attrs,
+    variants: [
+      { variant: "One", valueIds: ["val_1"], sku: "MI-1", costMinor: toMinor("100"), priceMinor: toMinor("200"), stock: 0, minStock: 2 },
+      { variant: "Two", valueIds: ["val_2"], sku: "MI-2", costMinor: toMinor("120"), priceMinor: toMinor("240"), stock: 1, minStock: 2 },
+      { variant: "Three", valueIds: ["val_3"], sku: "MI-3", costMinor: toMinor("150"), priceMinor: toMinor("300"), stock: 10, minStock: 2 },
+    ],
+  });
+
+  // Filtered view showing ONLY out-of-stock must STILL report true parent totalStock (11, not 0!)
+  const outOnly = filterProductsByStockAndQuery(book.products, "", "out_of_stock");
+  const filteredGroups = groupProductsByParent(book.products, outOnly);
+  assert.equal(filteredGroups.length, 1);
+  assert.equal(filteredGroups[0].variants.length, 1);
+  assert.equal(filteredGroups[0].totalVariantCount, 3);
+  assert.equal(filteredGroups[0].totalStock, 11);
+  assert.equal(filteredGroups[0].isFiltered, true);
+
+  // Purchase +5 on variant "One" -> ONLY variant "One" rises to 5
+  const v1 = book.products.find((p) => p.sku === "MI-1")!;
+  const v2 = book.products.find((p) => p.sku === "MI-2")!;
+  book = recordPurchase(book, {
+    lines: [
+      {
+        productId: v1.id,
+        productName: `${v1.name} · ${v1.variant}`,
+        qty: 5,
+        unitPriceMinor: v1.costMinor,
+        unitCostMinor: v1.costMinor,
+        discountMinor: 0,
+        taxRate: 0,
+      },
+    ],
+    account: "Cash",
+    paidMinor: toMinor("500"),
+  });
+  assert.equal(book.products.find((p) => p.id === v1.id)!.stock, 5);
+  assert.equal(book.products.find((p) => p.id === v2.id)!.stock, 1);
+
+  // Sell 2 units of variant "One", then return 2 units
+  book = recordSaleOrOrder(book, {
+    date: "2026-12-29",
+    type: "Sale",
+    channel: "In store",
+    customerName: "Buyer",
+    lines: [
+      {
+        productId: v1.id,
+        productName: `${v1.name} · ${v1.variant}`,
+        qty: 2,
+        unitPriceMinor: v1.priceMinor,
+        unitCostMinor: v1.costMinor,
+        discountMinor: 0,
+        taxRate: 0,
+      },
+    ],
+    account: "UPI",
+    paidMinor: toMinor("400"),
+  });
+  assert.equal(book.products.find((p) => p.id === v1.id)!.stock, 3);
+
+  const sale = book.transactions.find((t) => t.type === "Sale")!;
+  assert.equal(isProductReferencedInHistory(book, v1.id), true);
+  assert.equal(isProductReferencedInHistory(book, v2.id), false);
+
+  // Archive variant v1 (referenced by historical sale) -> stays out of active catalog, history intact!
+  book = returnSale(book, sale.id, { mode: "refund", account: "UPI" });
+  assert.equal(book.products.find((p) => p.id === v1.id)!.stock, 5);
+  book = archiveVariantSafely(book, v1.id);
+  assert.equal(
+    filterProductsByStockAndQuery(book.products, "", "all").some((p) => p.id === v1.id),
+    false,
+  );
+  assert.equal(book.transactions.find((t) => t.id === sale.id)!.lines[0].productId, v1.id);
+
+  // Google Drive / compact backup round-trip preserves all variant metadata
+  const encoded = await encodeCompact([book]);
+  const [decoded] = await decodeCompact(encoded);
+  const decodedV1 = decoded.products.find((p) => p.sku === "MI-1")!;
+  assert.equal(decodedV1.parentProductId, "grp_demo_1");
+  assert.equal(decodedV1.archived, true);
+  assert.deepEqual(decodedV1.variantValueIds, ["val_1"]);
+  assert.equal(decodedV1.variantAttributes?.[0].name, "Option");
+  assert.equal(decodedV1.variantAttributes?.[0].values.length, 3);
 });

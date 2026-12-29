@@ -6,6 +6,12 @@ import {
   type BrandImageKind,
 } from "../core/imageShrink.ts";
 import { formatMoney, todayISO, toMinor } from "../core/money.ts";
+import {
+  generateAttributeCombinations,
+  renameAttributeInDefs,
+  renameAttributeValueInDefs,
+  type VariantCombinationRow,
+} from "../core/variants.ts";
 import { preserveProductCostInStaffMode } from "../core/staffMode.ts";
 import {
   computeCustomerLedgers,
@@ -23,6 +29,7 @@ import {
   CHANNELS,
   WALLETS,
   type Channel,
+  type VariantAttribute,
   type LedgerBook,
   type OrderLine,
   type Party,
@@ -149,13 +156,17 @@ export function Composer({
     input: Omit<Product, "id" | "updatedAt"> & { id?: string },
   ) => Promise<Product | void>;
   onSaveProductVariants?: (input: {
+    parentProductId?: string;
     name: string;
     category: string;
     unit: string;
     taxRate?: number;
     trackStock?: boolean;
+    variantAttributes?: VariantAttribute[];
     variants: Array<{
+      id?: string;
       variant: string;
+      valueIds?: string[];
       sku?: string;
       costMinor: number;
       priceMinor: number;
@@ -273,19 +284,11 @@ export function Composer({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const defaultMinStockStr = String(book?.profile.defaultLowStock ?? 2);
   const [hasVariants, setHasVariants] = useState(false);
-  const [variantRows, setVariantRows] = useState<
-    Array<{
-      id: string;
-      variant: string;
-      sku: string;
-      cost: string;
-      price: string;
-      stock: string;
-      minStock: string;
-    }>
-  >(() => [
-    { id: "v1", variant: "", sku: "", cost: "", price: "", stock: "", minStock: defaultMinStockStr },
-    { id: "v2", variant: "", sku: "", cost: "", price: "", stock: "", minStock: defaultMinStockStr },
+  const [variantAttrs, setVariantAttrs] = useState<VariantAttribute[]>([]);
+  const [attrValueDraft, setAttrValueDraft] = useState<Record<string, string>>({});
+  const [variantRows, setVariantRows] = useState<VariantCombinationRow[]>(() => [
+    { id: "v1", variant: "", valueIds: [], sku: "", cost: "", price: "", stock: "", minStock: defaultMinStockStr },
+    { id: "v2", variant: "", valueIds: [], sku: "", cost: "", price: "", stock: "", minStock: defaultMinStockStr },
   ]);
 
   // Party state
@@ -598,6 +601,7 @@ export function Composer({
           const seenSkus = new Set<string>();
           const prepared: Array<{
             variant: string;
+            valueIds?: string[];
             sku?: string;
             costMinor: number;
             priceMinor: number;
@@ -623,6 +627,7 @@ export function Composer({
             }
             prepared.push({
               variant: cleanVar,
+              valueIds: r.valueIds?.length ? r.valueIds : undefined,
               sku: cleanSku || undefined,
               costMinor: staffMode ? 0 : toMinor(r.cost || "0"),
               priceMinor: toMinor(r.price || "0"),
@@ -639,6 +644,7 @@ export function Composer({
             unit: unit.trim() || "pcs",
             taxRate: Number(taxRate) || 0,
             trackStock: true,
+            variantAttributes: variantAttrs.filter((a) => a.name.trim() || a.values.length > 0),
             variants: prepared,
           });
           return;
@@ -1171,6 +1177,193 @@ export function Composer({
                 </label>
               </div>
 
+              <div
+                className="stack"
+                style={{
+                  padding: 12,
+                  borderRadius: 12,
+                  border: "1px solid var(--line)",
+                  background: "var(--bg)",
+                  gap: 10,
+                }}
+              >
+                <div className="between" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>Attributes &amp; values</strong>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      Define custom attributes to generate all combinations automatically.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setVariantAttrs((prev) => [
+                        ...prev,
+                        { id: `attr_${Date.now()}_${prev.length}`, name: "", values: [] },
+                      ])
+                    }
+                  >
+                    <Plus size={13} />
+                    Add attribute
+                  </button>
+                </div>
+
+                {variantAttrs.map((attr) => {
+                  const draft = attrValueDraft[attr.id] || "";
+                  const addVal = () => {
+                    const clean = draft.trim();
+                    if (!clean) return;
+                    if (attr.values.some((v) => v.value.trim().toLowerCase() === clean.toLowerCase())) {
+                      setAttrValueDraft((prev) => ({ ...prev, [attr.id]: "" }));
+                      return;
+                    }
+                    const nextVal = { id: `val_${Date.now()}_${attr.values.length}`, value: clean };
+                    setVariantAttrs((prev) =>
+                      prev.map((a) =>
+                        a.id === attr.id ? { ...a, values: [...a.values, nextVal] } : a,
+                      ),
+                    );
+                    setAttrValueDraft((prev) => ({ ...prev, [attr.id]: "" }));
+                  };
+
+                  return (
+                    <div
+                      key={attr.id}
+                      className="stack"
+                      style={{
+                        padding: 10,
+                        borderRadius: 10,
+                        border: "1px solid var(--line)",
+                        background: "var(--card)",
+                        gap: 8,
+                      }}
+                    >
+                      <div className="between" style={{ gap: 6 }}>
+                        <input
+                          aria-label="Attribute name"
+                          placeholder="Enter attribute name"
+                          value={attr.name}
+                          onChange={(e) =>
+                            setVariantAttrs((prev) =>
+                              renameAttributeInDefs(prev, attr.id, e.target.value),
+                            )
+                          }
+                          style={{ flex: 1 }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-ghost"
+                          aria-label="Remove attribute"
+                          title="Remove attribute"
+                          onClick={() =>
+                            setVariantAttrs((prev) => prev.filter((a) => a.id !== attr.id))
+                          }
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+
+                      {attr.values.length > 0 && (
+                        <div className="strip" style={{ gap: 6, flexWrap: "wrap" }}>
+                          {attr.values.map((v) => (
+                            <span
+                              key={v.id}
+                              className="badge"
+                              style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 6px" }}
+                            >
+                              <input
+                                aria-label={`Value ${v.value}`}
+                                value={v.value}
+                                onChange={(e) => {
+                                  const nextText = e.target.value;
+                                  setVariantAttrs((prev) =>
+                                    renameAttributeValueInDefs(prev, attr.id, v.id, nextText),
+                                  );
+                                }}
+                                style={{
+                                  border: 0,
+                                  background: "transparent",
+                                  color: "inherit",
+                                  padding: 0,
+                                  minHeight: 20,
+                                  width: Math.max(40, v.value.length * 8),
+                                  fontSize: 12,
+                                }}
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Remove value ${v.value}`}
+                                onClick={() =>
+                                  setVariantAttrs((prev) =>
+                                    prev.map((a) =>
+                                      a.id === attr.id
+                                        ? { ...a, values: a.values.filter((x) => x.id !== v.id) }
+                                        : a,
+                                    ),
+                                  )
+                                }
+                                style={{
+                                  border: 0,
+                                  background: "transparent",
+                                  color: "inherit",
+                                  cursor: "pointer",
+                                  padding: 0,
+                                  fontSize: 12,
+                                  lineHeight: 1,
+                                }}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="strip" style={{ gap: 6 }}>
+                        <input
+                          aria-label="Add attribute value"
+                          placeholder="Enter value"
+                          value={draft}
+                          onChange={(e) =>
+                            setAttrValueDraft((prev) => ({ ...prev, [attr.id]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              addVal();
+                            }
+                          }}
+                          style={{ flex: 1 }}
+                        />
+                        <button type="button" className="btn btn-sm" onClick={addVal}>
+                          Add value
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {variantAttrs.some((a) => a.values.length > 0) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => {
+                      const generated = generateAttributeCombinations(
+                        variantAttrs,
+                        variantRows,
+                        defaultMinStockStr,
+                      );
+                      if (generated.length > 0) {
+                        setVariantRows(generated);
+                      }
+                    }}
+                  >
+                    Generate combinations
+                  </button>
+                )}
+              </div>
+
               <div className="between" style={{ gap: 8, flexWrap: "wrap" }}>
                 <strong style={{ fontSize: 13.5 }}>
                   Variants ({variantRows.length}) · Total stock:{" "}
@@ -1190,6 +1383,7 @@ export function Composer({
                       {
                         id: `v_${Date.now()}_${prev.length}`,
                         variant: "",
+                        valueIds: [],
                         sku: "",
                         cost: "",
                         price: "",

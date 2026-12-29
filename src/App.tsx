@@ -60,6 +60,7 @@ import {
 import { formatMoney, todayISO } from "./core/money.ts";
 import { getOrCreateDeviceCode, resolveSyncConflict } from "./core/sync.ts";
 import { isActionBlockedInStaffMode, loadStaffMode, persistStaffMode } from "./core/staffMode.ts";
+import { archiveVariantSafely, isProductReferencedInHistory } from "./core/variants.ts";
 import type { LedgerBook, Party, Product, Transaction } from "./core/types.ts";
 import {
   getSavedLang,
@@ -2157,10 +2158,15 @@ export function App() {
               setEditingProduct(undefined);
             }}
             onDeleteProduct={async (productId) => {
-              await commitBook(deleteProduct(book, productId));
+              if (isProductReferencedInHistory(book, productId)) {
+                await commitBook(archiveVariantSafely(book, productId));
+                setToast("Archived variant (historical sales preserved)");
+              } else {
+                await commitBook(deleteProduct(book, productId));
+                setToast("Moved product to Trash (7 days)");
+              }
               setComposer(null);
               setEditingProduct(undefined);
-              setToast("Moved product to Trash (7 days)");
             }}
             onSaveParty={async (input) => {
               const next = input.id

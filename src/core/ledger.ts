@@ -449,13 +449,17 @@ export function addOrUpdateProduct(
 export function addProductWithVariants(
   book: LedgerBook,
   input: {
+    parentProductId?: string;
     name: string;
     category: string;
     unit: string;
     taxRate?: number;
     trackStock?: boolean;
+    variantAttributes?: import("./types.ts").VariantAttribute[];
     variants: Array<{
+      id?: string;
       variant: string;
+      valueIds?: string[];
       sku?: string;
       costMinor: number;
       priceMinor: number;
@@ -467,6 +471,7 @@ export function addProductWithVariants(
   const cleanName = input.name.trim();
   if (!cleanName) throw Error("Product name is required");
   if (!input.variants.length) throw Error("Add at least one variant");
+  const parentProductId = input.parentProductId?.trim() || newId("grp");
   const defaultMin = Math.max(0, Number(book.profile.defaultLowStock ?? 2));
   let next = book;
   for (const v of input.variants) {
@@ -474,9 +479,13 @@ export function addProductWithVariants(
     if (!cleanVariant) throw Error("Variant name is required");
     const displayLabel = `${cleanName} ${cleanVariant}`;
     next = addOrUpdateProduct(next, {
+      id: v.id,
+      parentProductId,
+      variantAttributes: input.variantAttributes,
+      variantValueIds: v.valueIds,
       name: cleanName,
       variant: cleanVariant,
-      sku: v.sku?.trim() || generateSku(displayLabel, next.products),
+      sku: v.sku?.trim() || generateSku(displayLabel, next.products, v.id),
       category: input.category.trim() || "General",
       unit: input.unit.trim() || "pcs",
       costMinor: Math.max(0, v.costMinor),

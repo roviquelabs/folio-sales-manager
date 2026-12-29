@@ -38,8 +38,27 @@ export type BusinessProfile = {
   updatedAt: string;
 };
 
+export type VariantAttributeValue = {
+  id: string;
+  value: string;
+};
+
+export type VariantAttribute = {
+  id: string;
+  name: string;
+  values: VariantAttributeValue[];
+};
+
 export type Product = {
   id: string;
+  /** Stable shared ID linking sibling variants; prevents merging unrelated same-name products. */
+  parentProductId?: string;
+  /** User-defined attribute definitions (stored on sibling variants for sync/backup safety). */
+  variantAttributes?: VariantAttribute[];
+  /** Stable value IDs forming this exact combination (preserves SKU/price/stock across renames). */
+  variantValueIds?: string[];
+  /** Soft-archived flag for variants referenced by historical transactions. */
+  archived?: boolean;
   name: string;
   variant?: string;
   sku: string;

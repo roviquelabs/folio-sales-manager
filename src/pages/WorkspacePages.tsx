@@ -1462,8 +1462,8 @@ export const StockPage = memo(function StockPage({
     [book.products, deferredFilter, stockFilter],
   );
   const groupedProducts = useMemo(
-    () => groupProductsByParent(visibleProducts),
-    [visibleProducts],
+    () => groupProductsByParent(book.products, visibleProducts),
+    [book.products, visibleProducts],
   );
   const pagedGroups = groupedProducts.slice(0, limit);
   const pagedProducts = visibleProducts.slice(0, limit);
@@ -1724,7 +1724,9 @@ export const StockPage = memo(function StockPage({
                           <strong style={{ fontSize: 15 }}>{group.parentName}</strong>
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                             <span className="badge accent" style={{ fontSize: 11 }}>
-                              {group.variants.length} variants
+                              {group.isFiltered
+                                ? `${group.variants.length} of ${group.totalVariantCount} variants`
+                                : `${group.totalVariantCount} variants`}
                             </span>
                             <small className="muted" style={{ fontSize: 12.5 }}>
                               {group.category}
