@@ -163,12 +163,12 @@ export function PaywallLockScreen({
           <h2 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.03em" }}>
             {status.state === "revoked"
               ? "Workspace access paused"
-              : "Choose a plan to continue"}
+              : "Your Free Trial Has Ended"}
           </h2>
           <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
             {status.state === "revoked"
-              ? "Your access was paused by the administrator. Subscribe via Dodo Payments or contact Rovique Labs—you can export your backup anytime."
-              : "Your 7-day free trial has ended. Subscribe below via Dodo Payments for instant automated unlock, or export your backup anytime."}
+              ? "Your access was paused by the administrator. You can export your backup anytime or contact Rovique Labs."
+              : "Your 7-day free trial has expired. Choose a subscription plan to continue managing your business with Folio. All your data is safely preserved."}
           </p>
         </div>
 
@@ -263,8 +263,8 @@ export function PaywallLockScreen({
         >
           <CreditCard size={17} />
           {paying
-            ? "Opening Dodo Checkout…"
-            : `Continue to Dodo Payments · ₹${activePlan.priceInr.toLocaleString("en-IN")}`}
+            ? "Opening Checkout…"
+            : `Continue to Payment · ₹${activePlan.priceInr.toLocaleString("en-IN")}`}
         </button>
 
         {err && (

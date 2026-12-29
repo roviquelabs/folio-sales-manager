@@ -45,13 +45,14 @@ function signStandardWebhook(secret: string, id: string, timestamp: string, rawB
   return `v1,${sig}`;
 }
 
-test("Dodo Payments: 1 Year plan price is ₹1599 on client and server", async () => {
-  assert.equal(SUBSCRIPTION_PLANS["1y"].priceInr, 1599);
+test("Dodo Payments: Monthly ₹249 and Yearly ₹1999 on client and server", async () => {
+  assert.equal(SUBSCRIPTION_PLANS["1y"].priceInr, 1999);
+  assert.equal(SUBSCRIPTION_PLANS["1m"].priceInr, 249);
   const dodo = (await import("../api/_dodo.js" as string)) as {
     DODO_PLANS: Record<string, { amount: number }>;
   };
-  assert.equal(dodo.DODO_PLANS["1y"].amount, 1599);
-  assert.equal(dodo.DODO_PLANS["1m"].amount, 199);
+  assert.equal(dodo.DODO_PLANS["1y"].amount, 1999);
+  assert.equal(dodo.DODO_PLANS["1m"].amount, 249);
 });
 
 test("Dodo Payments: webhook HMAC-SHA256 verification accepts valid signature and rejects tampering", async () => {
@@ -104,7 +105,7 @@ test("Dodo Payments: webhook HMAC-SHA256 verification accepts valid signature an
   );
 });
 
-test("Dodo Payments: fulfilDodoPayment is idempotent and grants 1y ₹1599 only once", async () => {
+test("Dodo Payments: fulfilDodoPayment is idempotent and grants 1y ₹1999 only once", async () => {
   const dodo = (await import("../api/_dodo.js" as string)) as {
     fulfilDodoPayment: (opts: {
       payment: Record<string, unknown>;
@@ -129,14 +130,14 @@ test("Dodo Payments: fulfilDodoPayment is idempotent and grants 1y ₹1599 only 
   const second = await dodo.fulfilDodoPayment({ payment, paymentId: "pay_dodo_idem_1", cfg });
   assert.equal(first.paid, true);
   assert.equal(first.plan, "1y");
-  assert.equal(first.amount, 1599);
+  assert.equal(first.amount, 1999);
   assert.equal(second.paid, true);
 
   const { users } = await store.getAllUsers();
   const buyer = users.find((u) => u.email === "dodo-buyer@example.com");
   assert.ok(buyer);
   assert.equal(buyer.plan, "1y");
-  assert.equal(buyer.amountPaidInr, 1599);
+  assert.equal(buyer.amountPaidInr, 1999);
 });
 
 test("Dodo Payments: unsigned webhook returns 401 and signed webhook returns 200", async () => {
@@ -179,4 +180,91 @@ test("Dodo Payments: unsigned webhook returns 401 and signed webhook returns 200
     if (prevSecret === undefined) delete process.env.DODO_PAYMENTS_WEBHOOK_KEY;
     else process.env.DODO_PAYMENTS_WEBHOOK_KEY = prevSecret;
   }
+});
+
+test("Subscription lifecycle: past_due grace, cancelled keeps period access, expired locks, server clock prevents tamper", async () => {
+  const { evaluateSubscription, formatTrialCountdown } = await import("../src/core/subscription.ts");
+  const dodo = (await import("../api/_dodo.js" as string)) as {
+    applyDodoLifecycleEvent: (opts: {
+      type: string;
+      data: Record<string, unknown>;
+      webhookId: string;
+      cfg: Record<string, unknown>;
+      now?: number;
+    }) => Promise<{ handled: boolean; status?: string; duplicate?: boolean; user?: { subscriptionStatus?: string; gracePeriodEndsAt?: string } }>;
+  };
+
+  assert.equal(formatTrialCountdown(7), "7 days remaining");
+  assert.equal(formatTrialCountdown(1), "1 day remaining");
+  assert.equal(formatTrialCountdown(0), "Trial expires today");
+
+  const t0 = Date.parse("2026-12-01T00:00:00.000Z");
+  const cfg = { productIds: { "1m": "pdt_m", "1y": "pdt_y" } };
+
+  // Active renewal
+  const rActive = await dodo.applyDodoLifecycleEvent({
+    type: "subscription.renewed",
+    webhookId: "evt_life_1",
+    data: {
+      subscription_id: "sub_life_1",
+      customer: { email: "life@example.com" },
+      metadata: { folio_plan: "1m" },
+    },
+    cfg,
+    now: t0,
+  });
+  assert.equal(rActive.status, "active");
+
+  // Duplicate webhook id is ignored
+  const rDup = await dodo.applyDodoLifecycleEvent({
+    type: "subscription.renewed",
+    webhookId: "evt_life_1",
+    data: { subscription_id: "sub_life_1", customer: { email: "life@example.com" } },
+    cfg,
+    now: t0,
+  });
+  assert.equal(rDup.duplicate, true);
+
+  // Payment failed -> past_due with 3-day grace period
+  const rFail = await dodo.applyDodoLifecycleEvent({
+    type: "payment.failed",
+    webhookId: "evt_life_2",
+    data: { subscription_id: "sub_life_1", customer: { email: "life@example.com" } },
+    cfg,
+    now: t0,
+  });
+  assert.equal(rFail.status, "past_due");
+  assert.ok(rFail.user?.gracePeriodEndsAt);
+
+  // Cancelled
+  const rCancel = await dodo.applyDodoLifecycleEvent({
+    type: "subscription.cancelled",
+    webhookId: "evt_life_3",
+    data: { subscription_id: "sub_life_1", customer: { email: "life@example.com" } },
+    cfg,
+    now: t0,
+  });
+  assert.equal(rCancel.status, "cancelled");
+
+  // Expired
+  const rExp = await dodo.applyDodoLifecycleEvent({
+    type: "subscription.expired",
+    webhookId: "evt_life_4",
+    data: { subscription_id: "sub_life_1", customer: { email: "life@example.com" } },
+    cfg,
+    now: t0,
+  });
+  assert.equal(rExp.status, "expired");
+
+  // Server clock offset defeats device clock rolled back by 10 days
+  const trialRec = {
+    scope: "tamper@example.com",
+    plan: "trial" as const,
+    trialStartedAt: "2026-12-01T00:00:00.000Z",
+    trialEndsAt: "2026-12-08T00:00:00.000Z",
+    serverClockOffsetMs: 10 * 24 * 60 * 60 * 1000, // server is 10 days ahead of tampered device clock
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const status = evaluateSubscription(trialRec);
+  assert.equal(status.state, "expired");
 });

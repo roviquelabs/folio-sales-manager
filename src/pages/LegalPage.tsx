@@ -60,7 +60,7 @@ export function LegalPage({
         ) : (
           <>
             <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
-              You retain 100% ownership of your business records and backups. New workspaces receive a 7-day free trial before choosing 1 Month (₹199 / 30 days) or 1 Year (₹1,599 / 365 days) via Dodo Payments.
+              You retain 100% ownership of your business records and backups. New workspaces receive a 7-day free trial before choosing Monthly (₹249 / month) or Yearly (₹1,999 / year) via Dodo Payments.
             </p>
             <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
               Paid plans are one-time term passes. Duplicate charges or failed license activations are eligible for refund review within 7 days by emailing <a href={`mailto:${COMPANY_EMAIL}`}>{COMPANY_EMAIL}</a> with your order ID.

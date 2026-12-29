@@ -38,19 +38,31 @@ export default async function handler(req, res) {
   }
 
   try {
+    const nowMs = Date.now();
     const out = await resolveEntitlement({
       email: auth.email,
       name: auth.name || src.name,
       businessName: src.businessName,
     });
     res.status(200).json({
+      serverNow: new Date(nowMs).toISOString(),
       email: out.user.email,
       plan: out.user.plan,
+      status: out.user.subscriptionStatus,
+      billingInterval: out.user.billingInterval,
       revoked: Boolean(out.user.revoked || out.user.plan === "revoked"),
       isAdmin: getAdminEmails().includes(auth.email),
       trialStartedAt: out.user.trialStartedAt,
       trialEndsAt: out.user.trialEndsAt,
       activeUntil: out.user.activeUntil,
+      currentPeriodStart: out.user.currentPeriodStart,
+      currentPeriodEnd: out.user.currentPeriodEnd,
+      nextBillingDate: out.user.nextBillingDate,
+      cancelAtPeriodEnd: Boolean(out.user.cancelAtPeriodEnd),
+      cancelledAt: out.user.cancelledAt,
+      gracePeriodEndsAt: out.user.gracePeriodEndsAt,
+      providerSubscriptionId: out.user.providerSubscriptionId,
+      payments: Array.isArray(out.user.payments) ? out.user.payments : [],
       licenseCode: out.licenseCode,
     });
   } catch (err) {

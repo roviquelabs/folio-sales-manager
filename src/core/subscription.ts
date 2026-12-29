@@ -19,29 +19,57 @@ export type PlanInfo = {
 export const SUBSCRIPTION_PLANS: Record<PaidPlanId, PlanInfo> = {
   "1m": {
     id: "1m",
-    label: "1 Month",
-    priceInr: 199,
+    label: "Monthly",
+    priceInr: 249,
     durationDays: 30,
-    subtitle: "₹199 billed monthly · 30 days",
+    subtitle: "₹249/month · All features included",
   },
   "1y": {
     id: "1y",
-    label: "1 Year",
-    priceInr: 1599,
+    label: "Yearly",
+    priceInr: 1999,
     durationDays: 365,
-    subtitle: "₹133/mo equiv · 365 days",
+    subtitle: "₹167/month · Billed annually",
     savingsBadge: "Save 33%",
   },
+};
+
+export type SubscriptionLifecycleStatus =
+  | "trialing"
+  | "active"
+  | "past_due"
+  | "cancelled"
+  | "expired"
+  | "revoked";
+
+export type SubscriptionPaymentEntry = {
+  id: string;
+  amountInr?: number;
+  currency?: string;
+  status: string;
+  plan?: string;
+  date: string;
 };
 
 export type SubscriptionRecord = {
   scope: string;
   plan: SubscriptionPlanId;
+  subscriptionStatus?: SubscriptionLifecycleStatus;
+  billingInterval?: "monthly" | "yearly";
   revoked?: boolean;
   isAdmin?: boolean;
   trialStartedAt: string;
   trialEndsAt: string;
   activeUntil?: string;
+  currentPeriodStart?: string;
+  currentPeriodEnd?: string;
+  nextBillingDate?: string;
+  cancelAtPeriodEnd?: boolean;
+  cancelledAt?: string;
+  gracePeriodEndsAt?: string;
+  providerSubscriptionId?: string;
+  payments?: SubscriptionPaymentEntry[];
+  serverClockOffsetMs?: number;
   activatedAt?: string;
   licenseCode?: string;
   paymentRef?: string;
@@ -99,6 +127,9 @@ export const DODO_CREATE_CHECKOUT_URL = resolveApiUrl(
 );
 export const DODO_VERIFY_URL = resolveApiUrl(
   env.VITE_DODO_VERIFY_URL || "/api/dodo-verify",
+);
+export const DODO_CANCEL_URL = resolveApiUrl(
+  env.VITE_DODO_CANCEL_URL || "/api/dodo-cancel",
 );
 export const ENTITLEMENT_API_URL = resolveApiUrl(
   env.VITE_ENTITLEMENT_API_URL || "/api/entitlement",
@@ -265,10 +296,22 @@ export function saveSubscriptionRecord(record: SubscriptionRecord): void {
   store.setItem(subStorageKey(record.scope), JSON.stringify(record));
 }
 
+export function formatTrialCountdown(daysLeft: number): string {
+  if (daysLeft <= 0) return "Trial expires today";
+  if (daysLeft === 1) return "1 day remaining";
+  return `${daysLeft} days remaining`;
+}
+
 export function evaluateSubscription(
   record: SubscriptionRecord,
-  now = Date.now(),
+  rawNow?: number,
 ): SubscriptionStatus {
+  // Use server-authoritative clock offset whenever synced so changing device time cannot bypass trial expiry
+  const now =
+    rawNow !== undefined
+      ? rawNow
+      : Date.now() + (Number.isFinite(record.serverClockOffsetMs) ? record.serverClockOffsetMs! : 0);
+
   if (record.revoked) {
     return {
       state: "revoked",
@@ -284,18 +327,34 @@ export function evaluateSubscription(
     return {
       state: "active-lifetime",
       plan: "lifetime",
-      label: "Lifetime Free · Pro",
+      label: "Lifetime Free",
       daysLeft: 99999,
       hoursLeft: 99999 * 24,
       expiresAt: "9999-12-31T23:59:59.000Z",
     };
   }
 
+  if (record.subscriptionStatus === "past_due") {
+    const graceMs = record.gracePeriodEndsAt ? Date.parse(record.gracePeriodEndsAt) : NaN;
+    if (Number.isFinite(graceMs) && graceMs > now) {
+      const diff = graceMs - now;
+      return {
+        state: "active-paid",
+        plan: record.plan,
+        label: "Past Due (Grace Period)",
+        daysLeft: Math.max(1, Math.ceil(diff / DAY_MS)),
+        hoursLeft: Math.max(1, Math.ceil(diff / (60 * 60 * 1000))),
+        expiresAt: record.gracePeriodEndsAt!,
+      };
+    }
+  }
+
   const activeMs = record.activeUntil ? Date.parse(record.activeUntil) : NaN;
   if (
     (record.plan === "1m" || record.plan === "1y") &&
     Number.isFinite(activeMs) &&
-    activeMs > now
+    activeMs > now &&
+    record.subscriptionStatus !== "expired"
   ) {
     const diff = activeMs - now;
     const daysLeft = Math.max(1, Math.ceil(diff / DAY_MS));
@@ -303,7 +362,9 @@ export function evaluateSubscription(
     return {
       state: "active-paid",
       plan: record.plan,
-      label: `${SUBSCRIPTION_PLANS[record.plan].label} · Active`,
+      label: record.cancelAtPeriodEnd
+        ? `Cancelled · ends in ${daysLeft}d`
+        : `${SUBSCRIPTION_PLANS[record.plan].label} · Active`,
       daysLeft,
       hoursLeft,
       expiresAt: new Date(activeMs).toISOString(),
@@ -738,21 +799,48 @@ export async function syncAccountEntitlementDetailed(options: {
     }
 
     const data = (await res.json()) as {
+      serverNow?: string;
       plan?: SubscriptionPlanId | "revoked";
+      status?: SubscriptionLifecycleStatus;
+      billingInterval?: "monthly" | "yearly";
       revoked?: boolean;
       isAdmin?: boolean;
       trialStartedAt?: string;
       trialEndsAt?: string;
       activeUntil?: string;
+      currentPeriodStart?: string;
+      currentPeriodEnd?: string;
+      nextBillingDate?: string;
+      cancelAtPeriodEnd?: boolean;
+      cancelledAt?: string;
+      gracePeriodEndsAt?: string;
+      providerSubscriptionId?: string;
+      payments?: SubscriptionPaymentEntry[];
       licenseCode?: string;
     };
     const isAdmin = Boolean(data.isAdmin);
+    const serverMs = data.serverNow ? Date.parse(data.serverNow) : NaN;
+    const serverClockOffsetMs = Number.isFinite(serverMs) ? serverMs - Date.now() : options.record.serverClockOffsetMs;
+    const lifecycleFields: Partial<SubscriptionRecord> = {
+      subscriptionStatus: data.status,
+      billingInterval: data.billingInterval,
+      currentPeriodStart: data.currentPeriodStart,
+      currentPeriodEnd: data.currentPeriodEnd,
+      nextBillingDate: data.nextBillingDate,
+      cancelAtPeriodEnd: Boolean(data.cancelAtPeriodEnd),
+      cancelledAt: data.cancelledAt,
+      gracePeriodEndsAt: data.gracePeriodEndsAt,
+      providerSubscriptionId: data.providerSubscriptionId,
+      payments: Array.isArray(data.payments) ? data.payments : options.record.payments,
+      serverClockOffsetMs,
+      isAdmin,
+    };
 
     if (data.revoked || data.plan === "revoked") {
       const next: SubscriptionRecord = {
         ...options.record,
+        ...lifecycleFields,
         revoked: true,
-        isAdmin,
         updatedAt: new Date().toISOString(),
       };
       saveSubscriptionRecord(next);
@@ -763,10 +851,12 @@ export async function syncAccountEntitlementDetailed(options: {
       try {
         const activated = await verifyAndActivateCode({
           code: data.licenseCode,
-          record: { ...options.record, revoked: false, isAdmin },
+          record: { ...options.record, ...lifecycleFields, revoked: false },
           email,
         });
-        return { ok: true, record: activated, refreshedToken };
+        const merged: SubscriptionRecord = { ...activated, ...lifecycleFields };
+        saveSubscriptionRecord(merged);
+        return { ok: true, record: merged, refreshedToken };
       } catch {
         // Fall through to apply the verified server plan directly if local public key differs
       }
@@ -775,9 +865,9 @@ export async function syncAccountEntitlementDetailed(options: {
     if (data.plan === "lifetime") {
       const next: SubscriptionRecord = {
         ...options.record,
+        ...lifecycleFields,
         plan: "lifetime",
         revoked: false,
-        isAdmin,
         updatedAt: new Date().toISOString(),
       };
       saveSubscriptionRecord(next);
@@ -787,9 +877,9 @@ export async function syncAccountEntitlementDetailed(options: {
     if ((data.plan === "1m" || data.plan === "1y") && data.activeUntil) {
       const next: SubscriptionRecord = {
         ...options.record,
+        ...lifecycleFields,
         plan: data.plan,
         revoked: false,
-        isAdmin,
         activeUntil: data.activeUntil,
         updatedAt: new Date().toISOString(),
       };
@@ -800,9 +890,9 @@ export async function syncAccountEntitlementDetailed(options: {
     if (data.plan === "trial" && data.trialEndsAt) {
       const next: SubscriptionRecord = {
         ...options.record,
+        ...lifecycleFields,
         plan: "trial",
         revoked: false,
-        isAdmin,
         activeUntil: undefined,
         trialStartedAt: data.trialStartedAt || options.record.trialStartedAt,
         trialEndsAt: data.trialEndsAt,

@@ -2,19 +2,24 @@ import crypto from "node:crypto";
 import { signLicenseCode } from "./_cashfree.js";
 import { claimOrder, releaseOrder, upsertUserRecord } from "./_store.js";
 
+export const GRACE_PERIOD_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export const DODO_PLANS = {
   "1m": {
-    amount: 199,
+    amount: 249,
     currency: "INR",
     days: 30,
-    label: "Folio Pro · 1 Month",
+    interval: "monthly",
+    label: "Folio · Monthly",
     envKey: "DODO_PRODUCT_ID_1M",
   },
   "1y": {
-    amount: 1599,
+    amount: 1999,
     currency: "INR",
     days: 365,
-    label: "Folio Pro · 1 Year",
+    interval: "yearly",
+    label: "Folio · Yearly",
     envKey: "DODO_PRODUCT_ID_1Y",
   },
 };
@@ -141,16 +146,48 @@ export async function fetchDodoPayment(cfg, paymentId, fetchImpl = globalThis.fe
   return res.json();
 }
 
-export function resolvePlanFromDodoPayment(payment, cfg, planHint) {
-  const metaPlan = String(payment?.metadata?.folio_plan || "").trim().toLowerCase();
+export async function cancelDodoSubscription(
+  cfg,
+  subscriptionId,
+  fetchImpl = globalThis.fetch,
+) {
+  const res = await fetchImpl(
+    `${cfg.baseUrl}/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ cancel_at_next_billing_date: true }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(`Dodo cancellation failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export function resolvePlanFromDodoPayment(data, cfg, planHint) {
+  const metaPlan = String(data?.metadata?.folio_plan || "").trim().toLowerCase();
   if (metaPlan === "1m" || metaPlan === "1y") return metaPlan;
 
-  const cart = Array.isArray(payment?.product_cart) ? payment.product_cart : [];
+  const pidDirect = String(data?.product_id || "").trim();
+  if (pidDirect) {
+    if (cfg?.productIds?.["1y"] && pidDirect === cfg.productIds["1y"]) return "1y";
+    if (cfg?.productIds?.["1m"] && pidDirect === cfg.productIds["1m"]) return "1m";
+  }
+
+  const cart = Array.isArray(data?.product_cart) ? data.product_cart : [];
   for (const item of cart) {
     const pid = String(item?.product_id || "").trim();
     if (pid && cfg?.productIds?.["1y"] && pid === cfg.productIds["1y"]) return "1y";
     if (pid && cfg?.productIds?.["1m"] && pid === cfg.productIds["1m"]) return "1m";
   }
+
+  const interval = String(data?.payment_frequency_interval || "").trim().toLowerCase();
+  if (interval === "year") return "1y";
+  if (interval === "month") return "1m";
 
   const hint = String(planHint || "").trim().toLowerCase();
   if (hint === "1m" || hint === "1y") return hint;
@@ -161,7 +198,7 @@ export function resolvePlanFromDodoPayment(payment, cfg, planHint) {
  * Grants a paid Dodo Payments order exactly once (idempotent).
  * Repeat webhook deliveries or return checks never double-extend the user's plan.
  */
-export async function fulfilDodoPayment({ payment, paymentId, cfg, planHint }) {
+export async function fulfilDodoPayment({ payment, paymentId, cfg, planHint, now = Date.now() }) {
   const status = String(payment?.status || "").trim().toLowerCase();
   if (status !== "succeeded" && status !== "paid") {
     return { paid: false, paymentId, status: status || "pending" };
@@ -186,6 +223,10 @@ export async function fulfilDodoPayment({ payment, paymentId, cfg, planHint }) {
   }
 
   if (first && email) {
+    const nowIso = new Date(now).toISOString();
+    const periodEndIso =
+      payment?.next_billing_date ||
+      new Date(now + DODO_PLANS[plan].days * DAY_MS).toISOString();
     try {
       await upsertUserRecord({
         email,
@@ -194,6 +235,25 @@ export async function fulfilDodoPayment({ payment, paymentId, cfg, planHint }) {
         source: "dodo",
         amountPaidInr: DODO_PLANS[plan].amount,
         orderId: paymentId,
+        subscriptionStatus: "active",
+        billingInterval: DODO_PLANS[plan].interval,
+        providerCustomerId: payment?.customer?.customer_id || undefined,
+        providerSubscriptionId: payment?.subscription_id || undefined,
+        currentPeriodStart: nowIso,
+        currentPeriodEnd: periodEndIso,
+        nextBillingDate: periodEndIso,
+        cancelAtPeriodEnd: false,
+        cancelledAt: null,
+        gracePeriodEndsAt: null,
+        paymentEntry: {
+          id: paymentId,
+          amountInr: DODO_PLANS[plan].amount,
+          currency: "INR",
+          status: "succeeded",
+          plan,
+          date: nowIso,
+        },
+        now,
       });
     } catch (err) {
       await releaseOrder(claimKey);
@@ -208,10 +268,10 @@ export async function fulfilDodoPayment({ payment, paymentId, cfg, planHint }) {
       plan,
       email: email || undefined,
       redeemWindowDays: 30,
-      now: Number.isFinite(createdAt) ? createdAt : Date.now(),
+      now: Number.isFinite(createdAt) ? createdAt : now,
     });
   } catch {
-    // Online plan activation still works via /api/entitlement even without signing JWK
+    // Online plan activation works via /api/entitlement even without signing JWK
   }
 
   return {
@@ -221,4 +281,120 @@ export async function fulfilDodoPayment({ payment, paymentId, cfg, planHint }) {
     amount: DODO_PLANS[plan].amount,
     licenseCode,
   };
+}
+
+/**
+ * Handles Dodo Payments subscription lifecycle events idempotently:
+ * subscription.active, subscription.renewed, subscription.on_hold,
+ * payment.failed, subscription.cancelled, subscription.expired.
+ */
+export async function applyDodoLifecycleEvent({
+  type,
+  data,
+  webhookId,
+  cfg,
+  now = Date.now(),
+}) {
+  const eventType = String(type || "").trim().toLowerCase();
+  const rawEmail = String(
+    data?.customer?.email || data?.metadata?.folio_email || "",
+  )
+    .trim()
+    .toLowerCase();
+  if (!rawEmail || !rawEmail.includes("@")) {
+    return { handled: false, ignored: "missing customer email" };
+  }
+
+  if (webhookId) {
+    const firstEvent = await claimOrder(`dodo:evt:${webhookId}`);
+    if (!firstEvent) {
+      return { handled: true, duplicate: true };
+    }
+  }
+
+  const nowIso = new Date(now).toISOString();
+  const plan = resolvePlanFromDodoPayment(data, cfg);
+  const subId = data?.subscription_id || undefined;
+  const custId = data?.customer?.customer_id || undefined;
+
+  if (eventType === "subscription.active" || eventType === "subscription.renewed") {
+    const effectivePlan = plan || "1m";
+    const nextEnd =
+      data?.next_billing_date ||
+      new Date(now + DODO_PLANS[effectivePlan].days * DAY_MS).toISOString();
+    const out = await upsertUserRecord({
+      email: rawEmail,
+      name: data?.customer?.name || "",
+      plan: effectivePlan,
+      source: "dodo",
+      orderId: data?.payment_id || subId,
+      subscriptionStatus: "active",
+      billingInterval: DODO_PLANS[effectivePlan].interval,
+      providerCustomerId: custId,
+      providerSubscriptionId: subId,
+      currentPeriodStart: data?.previous_billing_date || nowIso,
+      currentPeriodEnd: nextEnd,
+      nextBillingDate: nextEnd,
+      activeUntilOverride: nextEnd,
+      cancelAtPeriodEnd: false,
+      cancelledAt: null,
+      gracePeriodEndsAt: null,
+      now,
+    });
+    return { handled: true, status: "active", user: out.user };
+  }
+
+  if (eventType === "payment.failed" || eventType === "subscription.on_hold") {
+    const graceEnd = new Date(now + GRACE_PERIOD_DAYS * DAY_MS).toISOString();
+    const paymentId = data?.payment_id || data?.id || webhookId || `fail_${now}`;
+    const out = await upsertUserRecord({
+      email: rawEmail,
+      source: "dodo",
+      subscriptionStatus: "past_due",
+      providerCustomerId: custId,
+      providerSubscriptionId: subId,
+      gracePeriodEndsAt: graceEnd,
+      paymentEntry: {
+        id: paymentId,
+        amountInr: plan ? DODO_PLANS[plan].amount : undefined,
+        currency: "INR",
+        status: "failed",
+        plan: plan || undefined,
+        date: nowIso,
+      },
+      now,
+    });
+    return { handled: true, status: "past_due", gracePeriodEndsAt: graceEnd, user: out.user };
+  }
+
+  if (eventType === "subscription.cancelled") {
+    const out = await upsertUserRecord({
+      email: rawEmail,
+      source: "dodo",
+      subscriptionStatus: "cancelled",
+      providerCustomerId: custId,
+      providerSubscriptionId: subId,
+      cancelAtPeriodEnd: true,
+      cancelledAt: data?.cancelled_at || nowIso,
+      now,
+    });
+    return { handled: true, status: "cancelled", user: out.user };
+  }
+
+  if (eventType === "subscription.expired") {
+    const out = await upsertUserRecord({
+      email: rawEmail,
+      source: "dodo",
+      subscriptionStatus: "expired",
+      providerCustomerId: custId,
+      providerSubscriptionId: subId,
+      activeUntilOverride: nowIso,
+      nextBillingDate: null,
+      gracePeriodEndsAt: null,
+      now,
+    });
+    return { handled: true, status: "expired", user: out.user };
+  }
+
+  return { handled: false, ignored: eventType };
 }

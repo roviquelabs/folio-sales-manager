@@ -269,10 +269,7 @@ async function removeUserRecord(email) {
 async function readAllStoredUsers() {
   const kv = requireKvOrMemory();
   if (!kv.configured) {
-    return {
-      map: new Map([...getMemoryStore()].filter(([, v]) => v)),
-      persistence: "memory",
-    };
+    return { map: new Map(getMemoryStore().entries()), persistence: "memory" };
   }
   const index = await ensureKvIndex(kv);
   const map = new Map();
@@ -332,6 +329,18 @@ export async function upsertUserRecord({
   source = "admin",
   amountPaidInr,
   orderId,
+  subscriptionStatus,
+  billingInterval,
+  providerCustomerId,
+  providerSubscriptionId,
+  currentPeriodStart,
+  currentPeriodEnd,
+  nextBillingDate,
+  activeUntilOverride,
+  cancelAtPeriodEnd,
+  cancelledAt,
+  gracePeriodEndsAt,
+  paymentEntry,
   now = Date.now(),
 }) {
   const cleanEmail = String(email || "").trim().toLowerCase();
@@ -349,21 +358,51 @@ export async function upsertUserRecord({
     prev?.trialEndsAt || new Date(now + 7 * DAY_MS).toISOString();
   let activeUntil = prev?.activeUntil;
 
-  if (nextPlan === "trial") {
+  if (activeUntilOverride !== undefined) {
+    activeUntil = activeUntilOverride || undefined;
+  } else if (nextPlan === "trial" && !prev?.trialStartedAt) {
     trialStartedAt = nowIso;
     trialEndsAt = new Date(now + 7 * DAY_MS).toISOString();
     activeUntil = undefined;
-  } else if (nextPlan === "1m") {
+  } else if (nextPlan === "trial" && plan === "trial") {
+    // Explicit admin trial reset only
+    trialStartedAt = nowIso;
+    trialEndsAt = new Date(now + 7 * DAY_MS).toISOString();
+    activeUntil = undefined;
+  } else if (plan === "1m" && !subscriptionStatus) {
     const prevMs = activeUntil ? Date.parse(activeUntil) : 0;
     const baseMs = Math.max(now, Number.isFinite(prevMs) ? prevMs : 0);
     activeUntil = new Date(baseMs + 30 * DAY_MS).toISOString();
-  } else if (nextPlan === "1y") {
+  } else if (plan === "1y" && !subscriptionStatus) {
+    const prevMs = activeUntil ? Date.parse(activeUntil) : 0;
+    const baseMs = Math.max(now, Number.isFinite(prevMs) ? prevMs : 0);
+    activeUntil = new Date(baseMs + 365 * DAY_MS).toISOString();
+  } else if (plan === "1m" && subscriptionStatus === "active") {
+    const prevMs = activeUntil ? Date.parse(activeUntil) : 0;
+    const baseMs = Math.max(now, Number.isFinite(prevMs) ? prevMs : 0);
+    activeUntil = new Date(baseMs + 30 * DAY_MS).toISOString();
+  } else if (plan === "1y" && subscriptionStatus === "active") {
     const prevMs = activeUntil ? Date.parse(activeUntil) : 0;
     const baseMs = Math.max(now, Number.isFinite(prevMs) ? prevMs : 0);
     activeUntil = new Date(baseMs + 365 * DAY_MS).toISOString();
   } else if (nextPlan === "lifetime") {
     activeUntil = undefined;
   }
+
+  const prevPayments = Array.isArray(prev?.payments) ? prev.payments : [];
+  const nextPayments =
+    paymentEntry && !prevPayments.some((p) => p.id === paymentEntry.id && p.status === paymentEntry.status)
+      ? [paymentEntry, ...prevPayments].slice(0, 50)
+      : prevPayments;
+
+  const derivedStatus =
+    subscriptionStatus !== undefined
+      ? subscriptionStatus
+      : nextPlan === "revoked"
+        ? "revoked"
+        : nextPlan === "lifetime" || nextPlan === "1m" || nextPlan === "1y"
+          ? "active"
+          : "trialing";
 
   const next = {
     email: cleanEmail,
@@ -373,6 +412,29 @@ export async function upsertUserRecord({
         ? String(businessName).trim()
         : prev?.businessName || "",
     plan: nextPlan,
+    subscriptionStatus: derivedStatus,
+    billingInterval:
+      billingInterval !== undefined
+        ? billingInterval
+        : prev?.billingInterval ||
+          (nextPlan === "1m" ? "monthly" : nextPlan === "1y" ? "yearly" : undefined),
+    providerCustomerId: providerCustomerId ?? prev?.providerCustomerId,
+    providerSubscriptionId: providerSubscriptionId ?? prev?.providerSubscriptionId,
+    currentPeriodStart: currentPeriodStart ?? prev?.currentPeriodStart,
+    currentPeriodEnd: currentPeriodEnd ?? prev?.currentPeriodEnd,
+    nextBillingDate:
+      nextBillingDate === null ? undefined : nextBillingDate ?? prev?.nextBillingDate,
+    cancelAtPeriodEnd:
+      cancelAtPeriodEnd !== undefined
+        ? Boolean(cancelAtPeriodEnd)
+        : Boolean(prev?.cancelAtPeriodEnd),
+    cancelledAt:
+      cancelledAt === null ? undefined : cancelledAt ?? prev?.cancelledAt,
+    gracePeriodEndsAt:
+      gracePeriodEndsAt === null
+        ? undefined
+        : gracePeriodEndsAt ?? prev?.gracePeriodEndsAt,
+    payments: nextPayments,
     revoked: nextPlan === "revoked",
     source: source || prev?.source || "admin",
     trialStartedAt,

@@ -1,4 +1,5 @@
 import {
+  applyDodoLifecycleEvent,
   fulfilDodoPayment,
   getDodoConfig,
   verifyDodoWebhookSignature,
@@ -62,21 +63,28 @@ export default async function handler(req, res) {
 
   const type = String(event?.type || "").trim().toLowerCase();
   const data = event?.data || {};
+  const webhookId = check.id;
 
-  if (type === "payment.succeeded") {
-    const paymentId = String(data.payment_id || data.id || "").trim();
-    if (!paymentId) {
-      res.status(200).json({ received: true, ignored: "missing payment_id" });
-      return;
-    }
-    try {
+  try {
+    if (type === "payment.succeeded") {
+      const paymentId = String(data.payment_id || data.id || "").trim();
+      if (!paymentId) {
+        res.status(200).json({ received: true, ignored: "missing payment_id" });
+        return;
+      }
       const out = await fulfilDodoPayment({ payment: data, paymentId, cfg });
       res.status(200).json({ received: true, ...out });
-    } catch (err) {
-      sendSafeError(res, 500, "Webhook processing failed.", err);
+      return;
     }
-    return;
-  }
 
-  res.status(200).json({ received: true, ignored: type });
+    const lifecycle = await applyDodoLifecycleEvent({
+      type,
+      data,
+      webhookId,
+      cfg,
+    });
+    res.status(200).json({ received: true, ...lifecycle });
+  } catch (err) {
+    sendSafeError(res, 500, "Webhook processing failed.", err);
+  }
 }

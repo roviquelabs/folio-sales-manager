@@ -260,11 +260,11 @@ try {
   await btn("Close");
   await page.getByText(/INV-(?:[A-Z0-9]{2,6}-)?0001 · Aarav Sharma/).first().waitFor();
 
-  // Settings: Subscription & Plan (7-day trial, 1 Month ₹199, 1 Year ₹1,599) + SaaS Upgrade Modal + Language + PIN + Backup
+  // Settings: Subscription & Plan (7-day trial, Monthly ₹249, Yearly ₹1,999) + SaaS Upgrade Modal + Language + PIN + Backup
   await btn("Settings");
   await page.getByText(/7-day Free Trial/).first().waitFor();
-  await page.getByText("₹199").first().waitFor();
-  await page.getByText("₹1,599").first().waitFor();
+  await page.getByText("₹249").first().waitFor();
+  await page.getByText("₹1,999").first().waitFor();
   await btn("Upgrade via Dodo Payments");
   await page.getByRole("heading", { name: "Upgrade your workspace" }).waitFor();
   await page.getByRole("button", { name: /Continue to Dodo Payments/ }).waitFor();
@@ -398,7 +398,7 @@ try {
     window.localStorage.setItem("folioSub:local", JSON.stringify(rec));
   });
   await page.reload();
-  await page.getByRole("heading", { name: "Choose a plan to continue" }).waitFor();
+  await page.getByRole("heading", { name: "Your Free Trial Has Ended" }).waitFor();
   await page.getByRole("button", { name: "Export Backup (.lgz)" }).waitFor();
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
