@@ -12,7 +12,6 @@ import {
 import {
   Building2,
   ChevronRight,
-  CreditCard,
   Home,
   Info,
   LayoutGrid,
@@ -74,7 +73,7 @@ import {
   evaluateSubscription,
   loadOrStartSubscription,
   loadPendingCashfreeOrder,
-  syncAccountEntitlement,
+  syncAccountEntitlementDetailed,
   verifyCashfreeOrderReturn,
   type PaidPlanId,
   type SubscriptionRecord,
@@ -88,6 +87,7 @@ import {
 import {
   googleConfigured,
   signInWithGoogle,
+  silentRefreshGoogleToken,
   syncAllFromDrive,
   syncBookNow,
   type DriveSession,
@@ -316,6 +316,10 @@ export function App() {
   const [subRecord, setSubRecord] = useState<SubscriptionRecord>(() =>
     loadOrStartSubscription(localStorage.getItem("ledgerlyEmail") || undefined),
   );
+  const [entitlementState, setEntitlementState] = useState<
+    "idle" | "checking" | "verified" | "error"
+  >("idle");
+  const [entitlementError, setEntitlementError] = useState("");
   const [lang, setLangState] = useState<LangCode>(() => getSavedLang());
   const [toast, setToast] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -339,6 +343,8 @@ export function App() {
   const fileIdsRef = useRef<Record<string, string>>({});
   const inFlightRef = useRef(false);
   const queuedBookRef = useRef<LedgerBook | null>(null);
+  const lastPullAtRef = useRef(0);
+  const syncErrorRef = useRef("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchLimit, setSearchLimit] = useState(40);
   const [isPending, startTransition] = useTransition();
@@ -372,17 +378,6 @@ export function App() {
     setPinRecord(loadPinRecord(activeEmail));
     const currentSub = loadOrStartSubscription(activeEmail);
     setSubRecord(currentSub);
-
-    if (activeEmail) {
-      void syncAccountEntitlement({
-        email: activeEmail,
-        googleToken: session?.token,
-        name: session?.user.name,
-        record: currentSub,
-      }).then((synced) => {
-        if (synced) setSubRecord(synced);
-      });
-    }
 
     const params = new URLSearchParams(window.location.search);
     const cfOrderId = params.get("cf_order_id");
@@ -419,6 +414,39 @@ export function App() {
         .catch(() => {});
     }
   }, [activeEmail]);
+
+  const runEntitlementSync = useCallback(async () => {
+    if (!activeEmail || !session?.token) return;
+    setEntitlementState("checking");
+    setEntitlementError("");
+    const currentSub = loadOrStartSubscription(activeEmail);
+    const res = await syncAccountEntitlementDetailed({
+      email: activeEmail,
+      googleToken: session.token,
+      name: session.user.name,
+      record: currentSub,
+      onRefreshToken: async () => {
+        const refreshed = await silentRefreshGoogleToken(activeEmail);
+        if (refreshed) {
+          setSession((prev) => (prev ? { ...prev, token: refreshed } : prev));
+        }
+        return refreshed;
+      },
+    });
+    if (res.ok) {
+      setSubRecord(res.record);
+      setEntitlementState("verified");
+      setEntitlementError("");
+    } else {
+      setEntitlementState("error");
+      setEntitlementError(res.error);
+    }
+  }, [activeEmail, session?.token, session?.user.name]);
+
+  useEffect(() => {
+    if (!activeEmail || !session?.token) return;
+    void runEntitlementSync();
+  }, [activeEmail, session?.token, runEntitlementSync]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -588,28 +616,75 @@ export function App() {
     [],
   );
 
-  async function pullAll(s: DriveSession, emailScope: string) {
-    setSyncState("saving");
-    setSyncLabel("Syncing Drive…");
-    const local = await listLocalBooks(emailScope);
-    const synced = await syncAllFromDrive(s.token, local);
-    fileIdsRef.current = synced.fileIds;
-    if (synced.books.length) {
-      await saveAllLocalBooks(synced.books, emailScope);
+  async function pullAll(s: DriveSession, emailScope: string, silent = false) {
+    if (inFlightRef.current) return;
+    if (!navigator.onLine) {
+      setSyncState("warn");
+      setSyncLabel("Offline · pending");
+      return;
     }
-    setBooks(synced.books);
-    if (synced.books.length) {
-      setActiveId((prev) => {
-        const next = synced.books.some((b) => b.id === prev)
-          ? prev
-          : synced.books[0].id;
-        localStorage.setItem("ledgerlyBookId", next);
-        return next;
-      });
+    inFlightRef.current = true;
+    if (!silent) {
+      setSyncState("saving");
+      setSyncLabel("Syncing Drive…");
     }
-    setSyncState("synced");
-    setSyncLabel("Synced · Drive");
-    setLastSyncedAt(new Date().toLocaleTimeString());
+    try {
+      const local = await listLocalBooks(emailScope);
+      let activeToken = s.token;
+      let synced;
+      try {
+        synced = await syncAllFromDrive(activeToken, local);
+      } catch (err) {
+        const msg = (err as Error).message.toLowerCase();
+        if (msg.includes("expired")) {
+          const refreshed = await silentRefreshGoogleToken(s.user.email);
+          if (refreshed) {
+            activeToken = refreshed;
+            setSession({ ...s, token: refreshed });
+            synced = await syncAllFromDrive(activeToken, local);
+          } else {
+            throw err;
+          }
+        } else {
+          throw err;
+        }
+      }
+      fileIdsRef.current = synced.fileIds;
+      if (synced.books.length) {
+        await saveAllLocalBooks(synced.books, emailScope);
+      }
+      setBooks(synced.books);
+      if (synced.books.length) {
+        setActiveId((prev) => {
+          const next = synced.books.some((b) => b.id === prev)
+            ? prev
+            : synced.books[0].id;
+          localStorage.setItem("ledgerlyBookId", next);
+          return next;
+        });
+      }
+      syncErrorRef.current = "";
+      lastPullAtRef.current = Date.now();
+      setSyncState("synced");
+      setSyncLabel("Synced · Drive");
+      setLastSyncedAt(new Date().toLocaleTimeString());
+    } catch (e) {
+      const rawMsg = (e as Error).message || "Drive sync failed";
+      syncErrorRef.current = rawMsg;
+      if (rawMsg.toLowerCase().includes("expired")) {
+        setSession(undefined);
+        setSyncState("warn");
+        setSyncLabel("Reconnect Google");
+      } else {
+        setSyncState("warn");
+        setSyncLabel("Sync retry needed");
+      }
+    } finally {
+      inFlightRef.current = false;
+      const queued = queuedBookRef.current;
+      queuedBookRef.current = null;
+      if (queued) void pushBookImmediately(queued);
+    }
   }
 
   async function connectGoogle(hint = "") {
@@ -630,7 +705,7 @@ export function App() {
     }
   }
 
-  async function pushBookImmediately(nextBook: LedgerBook) {
+  async function pushBookImmediately(nextBook: LedgerBook, retryAttempt = 0) {
     if (!session) {
       if (lastEmail) {
         setSyncState("warn");
@@ -651,28 +726,61 @@ export function App() {
     setSyncState("saving");
     setSyncLabel("Saving to Drive…");
     try {
-      const res = await syncBookNow(
-        nextBook,
-        session.token,
-        undefined,
-        fileIdsRef.current[nextBook.id],
-      );
+      let activeToken = session.token;
+      let res;
+      try {
+        res = await syncBookNow(
+          nextBook,
+          activeToken,
+          undefined,
+          fileIdsRef.current[nextBook.id],
+        );
+      } catch (innerErr) {
+        const innerMsg = (innerErr as Error).message.toLowerCase();
+        if (innerMsg.includes("expired")) {
+          const refreshed = await silentRefreshGoogleToken(session.user.email);
+          if (refreshed) {
+            activeToken = refreshed;
+            setSession({ ...session, token: refreshed });
+            res = await syncBookNow(
+              nextBook,
+              activeToken,
+              undefined,
+              fileIdsRef.current[nextBook.id],
+            );
+          } else {
+            throw innerErr;
+          }
+        } else {
+          throw innerErr;
+        }
+      }
       fileIdsRef.current[nextBook.id] = res.fileId;
-      if (res.direction === "pulled") {
+      if (res.direction === "pulled" || res.direction === "merged") {
         await saveLocalBook(res.book, session.user.email);
         setBooks((prev) =>
           (prev || []).map((b) => (b.id === res.book.id ? res.book : b)),
         );
       }
+      syncErrorRef.current = "";
+      lastPullAtRef.current = Date.now();
       setSyncState("synced");
       setSyncLabel("Synced · Drive");
       setLastSyncedAt(new Date().toLocaleTimeString());
     } catch (e) {
-      const msg = (e as Error).message.toLowerCase();
+      const rawMsg = (e as Error).message || "Drive sync failed";
+      const msg = rawMsg.toLowerCase();
+      syncErrorRef.current = rawMsg;
       if (msg.includes("expired")) {
         setSession(undefined);
         setSyncState("warn");
         setSyncLabel("Reconnect Google");
+      } else if (retryAttempt < 1 && !msg.includes("newer version of folio")) {
+        setSyncState("saving");
+        setSyncLabel("Retrying sync…");
+        setTimeout(() => {
+          void pushBookImmediately(nextBook, retryAttempt + 1);
+        }, 1500);
       } else {
         setSyncState("error");
         setSyncLabel("Sync paused");
@@ -688,13 +796,22 @@ export function App() {
   useEffect(() => {
     if (!session) return;
     const onResume = () => {
-      if (document.visibilityState === "visible" && navigator.onLine) {
-        void pullAll(session, session.user.email).catch(() => {});
-      }
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (Date.now() - lastPullAtRef.current < 30_000) return;
+      void pullAll(session, session.user.email, true);
     };
+    const refreshTimer = window.setInterval(() => {
+      if (!navigator.onLine) return;
+      void silentRefreshGoogleToken(session.user.email).then((refreshed) => {
+        if (refreshed) {
+          setSession((prev) => (prev ? { ...prev, token: refreshed } : prev));
+        }
+      });
+    }, 45 * 60 * 1000);
     window.addEventListener("online", onResume);
     document.addEventListener("visibilitychange", onResume);
     return () => {
+      window.clearInterval(refreshTimer);
       window.removeEventListener("online", onResume);
       document.removeEventListener("visibilitychange", onResume);
     };
@@ -979,93 +1096,93 @@ export function App() {
           ))}
         </nav>
 
-        <div className="stack" style={{ gap: 8 }}>
-          <button
-            type="button"
-            className={
-              subStatus.state === "active-lifetime"
-                ? "btn btn-sm"
-                : "btn btn-sm btn-accent"
-            }
-            style={{ justifyContent: "space-between" }}
-            onClick={() => setShowPlans(true)}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <CreditCard size={14} />
-              {subStatus.state === "active-lifetime"
-                ? "Lifetime Free"
-                : subStatus.state === "active-paid"
-                  ? "Folio Pro"
-                  : "Upgrade · Pro"}
-            </span>
-            <small style={{ opacity: 0.9, fontSize: 11 }}>
-              {subStatus.state === "active-lifetime"
-                ? "VIP"
-                : subStatus.state === "active-paid"
-                  ? `${subStatus.daysLeft}d`
-                  : `${subStatus.daysLeft}d trial`}
-            </small>
-          </button>
+        <div className="stack" style={{ gap: 6 }}>
+          <div className="account-card">
+            <button
+              type="button"
+              className="account-card-head"
+              onClick={() => setTab("Settings")}
+            >
+              <span className="avatar">
+                {session?.user.picture ? (
+                  <img src={session.user.picture} alt="" />
+                ) : (
+                  avatarText
+                )}
+              </span>
+              <span className="account-card-meta">
+                <strong className="account-card-name">
+                  {session?.user.name || "Google Sync"}
+                </strong>
+                <small className="account-card-email">
+                  {session?.user.email || lastEmail || "Local workspace"}
+                </small>
+              </span>
+            </button>
+            <div className="account-card-plan">
+              {entitlementState === "checking" ? (
+                <span className="plan-pill">Checking plan…</span>
+              ) : entitlementState === "error" ? (
+                <>
+                  <span
+                    className="plan-pill is-error"
+                    title={entitlementError || "Couldn't verify plan"}
+                  >
+                    Couldn&apos;t verify plan
+                  </span>
+                  <button
+                    type="button"
+                    className="plan-text-btn"
+                    onClick={() => void runEntitlementSync()}
+                  >
+                    Retry
+                  </button>
+                </>
+              ) : subStatus.state === "active-lifetime" ? (
+                <span className="plan-pill is-owner">
+                  {subRecord.isAdmin ? "Owner" : "Pro"}
+                </span>
+              ) : subStatus.state === "active-paid" ? (
+                <>
+                  <span className="plan-pill is-pro">Pro</span>
+                  <button
+                    type="button"
+                    className="plan-text-btn"
+                    onClick={() => setShowPlans(true)}
+                  >
+                    {subStatus.daysLeft}d left
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="plan-pill">{subStatus.daysLeft}d trial</span>
+                  <button
+                    type="button"
+                    className="plan-text-btn"
+                    onClick={() => setShowPlans(true)}
+                  >
+                    Upgrade
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
           {Boolean(subRecord.isAdmin) && (
             <button
               type="button"
-              className="btn btn-sm"
-              style={{ justifyContent: "flex-start" }}
+              className="nav-btn"
               onClick={() => setShowAdmin(true)}
             >
-              <Shield size={14} />
+              <Shield size={16} />
               <span>Admin Portal</span>
             </button>
           )}
           <button
             type="button"
-            className="account-chip"
-            onClick={() => setTab("Settings")}
-          >
-            <span className="avatar">
-              {session?.user.picture ? (
-                <img src={session.user.picture} alt="" />
-              ) : (
-                avatarText
-              )}
-            </span>
-            <span
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                minWidth: 0,
-              }}
-            >
-              <strong
-                style={{
-                  fontSize: 12.5,
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {session?.user.name || "Google Sync"}
-              </strong>
-              <small
-                className="muted"
-                style={{
-                  fontSize: 11,
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {session?.user.email || lastEmail || "Local workspace"}
-              </small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            style={{ justifyContent: "flex-start" }}
+            className="nav-btn"
             onClick={signOut}
           >
-            <LogOut size={15} />
+            <LogOut size={16} />
             <span>Log out</span>
           </button>
         </div>
@@ -1138,6 +1255,11 @@ export function App() {
                   void connectGoogle(lastEmail).catch((e) =>
                     setToast((e as Error).message),
                   );
+                } else if (session && (syncState === "error" || syncState === "warn")) {
+                  if (syncErrorRef.current) {
+                    setToast(`${syncErrorRef.current} — retrying sync…`);
+                  }
+                  void pullAll(session, session.user.email);
                 } else {
                   setTab("Settings");
                 }
@@ -1212,7 +1334,9 @@ export function App() {
             </div>
           )}
 
-          {subStatus.state === "active-trial" && (
+          {subStatus.state === "active-trial" &&
+            entitlementState !== "checking" &&
+            entitlementState !== "error" && (
             <button
               type="button"
               className={`trial-strip${subStatus.daysLeft <= 2 ? " is-soon" : ""}`}
@@ -1758,20 +1882,46 @@ export function App() {
               style={{
                 borderTop: "1px solid var(--line)",
                 paddingTop: 12,
+                justifyContent: "space-between",
               }}
             >
-              {subStatus.state !== "active-lifetime" && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-accent"
-                  onClick={() => {
-                    setShowMore(false);
-                    setShowPlans(true);
-                  }}
-                >
-                  <CreditCard size={14} />
-                  {subStatus.state === "active-paid" ? "Folio Pro" : "Upgrade"}
-                </button>
+              {entitlementState === "checking" ? (
+                <span className="plan-pill">Checking plan…</span>
+              ) : entitlementState === "error" ? (
+                <span className="strip" style={{ gap: 6 }}>
+                  <span className="plan-pill is-error">Couldn&apos;t verify plan</span>
+                  <button
+                    type="button"
+                    className="plan-text-btn"
+                    onClick={() => void runEntitlementSync()}
+                  >
+                    Retry
+                  </button>
+                </span>
+              ) : subStatus.state === "active-lifetime" ? (
+                <span className="plan-pill is-owner">
+                  {subRecord.isAdmin ? "Owner" : "Pro"}
+                </span>
+              ) : (
+                <span className="strip" style={{ gap: 6 }}>
+                  <span className={`plan-pill${subStatus.state === "active-paid" ? " is-pro" : ""}`}>
+                    {subStatus.state === "active-paid"
+                      ? `Pro · ${subStatus.daysLeft}d`
+                      : `${subStatus.daysLeft}d trial`}
+                  </span>
+                  {subStatus.state === "active-trial" && (
+                    <button
+                      type="button"
+                      className="plan-text-btn"
+                      onClick={() => {
+                        setShowMore(false);
+                        setShowPlans(true);
+                      }}
+                    >
+                      Upgrade
+                    </button>
+                  )}
+                </span>
               )}
               {Boolean(subRecord.isAdmin) && (
                 <button
