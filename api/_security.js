@@ -207,7 +207,7 @@ export async function verifyGoogleToken(req, body, fetchImpl = globalThis.fetch)
 
   const url = tokens.idToken
     ? `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokens.idToken)}`
-    : `https://oauth2.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(tokens.accessToken)}`;
+    : `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(tokens.accessToken)}`;
 
   let info;
   try {
