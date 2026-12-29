@@ -1108,7 +1108,17 @@ export function App() {
             <input
               ref={searchInputRef}
               type="search"
-              placeholder="Search sales, orders, refs…"
+              placeholder={
+                tab === "Purchases"
+                  ? "Search purchases, suppliers…"
+                  : tab === "Stock"
+                    ? "Search items, SKUs…"
+                    : tab === "Money"
+                      ? "Search expenses, parties…"
+                      : tab === "Settings"
+                        ? "Search settings…"
+                        : "Search sales, orders, refs…"
+              }
               aria-label="Search records"
               value={query}
               onChange={(e) => {

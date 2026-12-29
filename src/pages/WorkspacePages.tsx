@@ -1087,7 +1087,7 @@ export const SalesPage = memo(function SalesPage({
         </>
       ) : (
         <>
-          <div style={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
+          <div className="channel-scroll" style={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
             <SegmentedControl
               label="Filter channel"
               options={[
@@ -1384,7 +1384,7 @@ export const StockPage = memo(function StockPage({
                     </span>
                   )}
                 </span>
-                <div className="strip">
+                <div className="catalog-actions">
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
@@ -1403,46 +1403,48 @@ export const StockPage = memo(function StockPage({
                     <Plus size={13} />
                     Variant
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-icon btn-ghost"
-                    aria-label={`Edit ${productDisplayName(p)}`}
-                    title="Edit product"
-                    onClick={() => onEditProduct(p)}
-                  >
-                    <Pencil size={15} />
-                  </button>
-                  {!staffMode && (confirmId === p.id ? (
-                    <div className="strip">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={async () => {
-                          await onDeleteProduct(p.id);
-                          setConfirmId("");
-                        }}
-                      >
-                        Remove
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => setConfirmId("")}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
+                  <div className="catalog-actions-icons">
                     <button
                       type="button"
                       className="btn btn-icon btn-ghost"
-                      aria-label={`Remove ${productDisplayName(p)}`}
-                      title="Remove product"
-                      onClick={() => setConfirmId(p.id)}
+                      aria-label={`Edit ${productDisplayName(p)}`}
+                      title="Edit product"
+                      onClick={() => onEditProduct(p)}
                     >
-                      <Trash2 size={15} />
+                      <Pencil size={15} />
                     </button>
-                  ))}
+                    {!staffMode && (confirmId === p.id ? (
+                      <div className="strip">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={async () => {
+                            await onDeleteProduct(p.id);
+                            setConfirmId("");
+                          }}
+                        >
+                          Remove
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => setConfirmId("")}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost"
+                        aria-label={`Remove ${productDisplayName(p)}`}
+                        title="Remove product"
+                        onClick={() => setConfirmId(p.id)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
               </SwipeToDelete>
@@ -1955,7 +1957,7 @@ export const SettingsPage = memo(function SettingsPage({
             {book.profile.businessType} · {book.profile.currency} ·{" "}
             {book.profile.taxEnabled
               ? `Tax (${book.profile.taxId || "Enabled"})`
-              : "Tax off"}
+              : "Tax off"} · Low-stock alert: {book.profile.defaultLowStock ?? 2}
           </p>
           {(book.profile.address || book.profile.phone || book.profile.instagram) && (
             <p className="muted" style={{ margin: "4px 0 0", fontSize: "0.82rem" }}>

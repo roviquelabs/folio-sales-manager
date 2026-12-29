@@ -29,9 +29,17 @@
 
   --spring: cubic-bezier(0.22, 1, 0.36, 1);
 
+  --font-body: 14px;
+  --font-secondary: 13px;
+  --btn-h-main: 40px;
+  --btn-h-add: 40px;
+  --btn-h-sm: 34px;
+  --input-h: 42px;
+  --radius-btn: 999px;
+
   font-family: var(--font-sans);
-  font-size: 17px;
-  line-height: 1.5;
+  font-size: var(--font-body);
+  line-height: 1.48;
   color: var(--ink);
   background: var(--bg);
   font-variant-numeric: tabular-nums;
@@ -109,13 +117,13 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 select,
 textarea {
   width: 100%;
-  min-height: 48px;
-  padding: 10px 14px;
+  min-height: var(--input-h);
+  padding: 9px 13px;
   border-radius: 13px;
   border: 1px solid var(--line-strong);
   background: var(--card);
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--font-body);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -151,15 +159,16 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 18px;
-  border-radius: 999px;
+  gap: 7px;
+  min-height: var(--btn-h-main);
+  padding: 0 16px;
+  border-radius: var(--radius-btn);
   border: 1px solid var(--line-strong);
   background: var(--card);
   color: var(--ink);
-  font-size: 16px;
+  font-size: 13.5px;
   font-weight: 600;
+  width: fit-content;
   letter-spacing: -0.01em;
   white-space: nowrap;
   transition:
@@ -230,18 +239,129 @@ textarea:focus {
 }
 
 .btn-sm {
-  min-height: 44px;
-  padding: 0 15px;
-  font-size: 15px;
+  min-height: var(--btn-h-sm);
+  padding: 0 12px;
+  font-size: 12.5px;
+  position: relative;
+}
+
+.btn-sm::after {
+  content: "";
+  position: absolute;
+  inset: -5px -3px;
+}
+
+.btn-add {
+  min-height: var(--btn-h-add);
+  padding: 0 16px;
+  font-size: 13.5px;
+  border-radius: var(--radius-btn);
+  width: fit-content;
 }
 
 .btn-icon {
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   border-radius: 50%;
+  position: relative;
+}
+
+.btn-icon::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+@media (min-width: 900px) {
+  .btn {
+    min-height: 36px;
+    font-size: 13px;
+  }
+  .btn-add {
+    min-height: 36px;
+  }
+}
+
+.channel-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 999px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.channel-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.channel-scroll .segmented {
+  display: inline-flex;
+  width: max-content;
+  min-width: 100%;
+  gap: 2px;
+}
+
+.catalog-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.catalog-actions-icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (max-width: 640px) {
+  .catalog-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .catalog-actions .btn-sm {
+    padding: 0 11px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .catalog-actions .btn-icon {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    flex-shrink: 0;
+  }
+  .catalog-actions-icons {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+.channel-scroll .segmented-thumb {
+  display: none;
+}
+
+.channel-scroll .segmented button {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  overflow: visible;
+  text-overflow: unset;
+  padding: 6px 14px;
+  font-size: var(--font-secondary);
+  min-height: 38px;
+  border-radius: 999px;
+}
+
+.channel-scroll .segmented button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
 /* Segmented Control */
@@ -2330,7 +2450,7 @@ html.dark .brand-wordmark .logo-light {
     border-radius: 18px;
   }
   .page-head h1 {
-    font-size: 23px;
+    font-size: 24px;
   }
   .page-head .field {
     width: auto !important;
