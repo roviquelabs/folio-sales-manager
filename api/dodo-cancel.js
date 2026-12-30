@@ -45,7 +45,23 @@ export default async function handler(req, res) {
       return;
     }
 
-    await cancelDodoSubscription(cfg, subId);
+    let alreadyGone = false;
+    if (String(subId).startsWith("sub_")) {
+      try {
+        await cancelDodoSubscription(cfg, subId);
+      } catch (cancelErr) {
+        if (cancelErr?.status === 404) {
+          // Subscription no longer exists on Dodo (deleted or from test mode) — no future renewal can happen.
+          alreadyGone = true;
+        } else {
+          throw cancelErr;
+        }
+      }
+    } else {
+      // Non-recurring payment ID stored — no auto-renewal exists to cancel on Dodo.
+      alreadyGone = true;
+    }
+
     const nowIso = new Date().toISOString();
     const updated = await upsertUserRecord({
       email: auth.email,
@@ -57,6 +73,7 @@ export default async function handler(req, res) {
 
     res.status(200).json({
       cancelled: true,
+      alreadyGone,
       status: "cancelled",
       activeUntil: updated.user.activeUntil,
       cancelledAt: updated.user.cancelledAt,
