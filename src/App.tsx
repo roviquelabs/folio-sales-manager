@@ -2750,6 +2750,23 @@ export function App() {
               setSubRecord(next);
               setToast("Subscription activated via Dodo Payments");
             }}
+            onCancelSubscription={async () => {
+              if (!session?.token) {
+                return {
+                  ok: false,
+                  error: "Sign in with Google first to cancel your subscription.",
+                };
+              }
+              const res = await cancelActiveSubscription({
+                googleToken: session.token,
+                record: subRecord,
+              });
+              if (res.ok) {
+                setSubRecord(res.record);
+                setToast("Subscription auto-renewal cancelled.");
+              }
+              return res;
+            }}
             onClose={() => setShowPlans(false)}
           />
         </Suspense>

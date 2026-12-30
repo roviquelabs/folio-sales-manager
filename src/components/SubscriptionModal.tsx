@@ -36,6 +36,7 @@ export function SubscriptionModal({
   defaultPhone,
   businessName,
   onActivated,
+  onCancelSubscription,
   onClose,
 }: {
   record: SubscriptionRecord;
@@ -44,8 +45,14 @@ export function SubscriptionModal({
   defaultPhone?: string;
   businessName: string;
   onActivated: (next: SubscriptionRecord) => void;
+  onCancelSubscription?: () => Promise<
+    { ok: true; record: SubscriptionRecord } | { ok: false; error: string }
+  >;
   onClose: () => void;
 }) {
+  const isPaidActive = status.state === "active-paid";
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<PaidPlanId>(
     record.plan === "1m" ? "1m" : "1y",
   );
@@ -171,7 +178,7 @@ export function SubscriptionModal({
         <div className="stack" style={{ gap: 6 }}>
           <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
             <h2 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.03em" }}>
-              Upgrade your workspace
+              {isPaidActive ? "Manage your Pro plan" : "Upgrade your workspace"}
             </h2>
             <span
               className={`badge ${
@@ -187,9 +194,46 @@ export function SubscriptionModal({
             </span>
           </div>
           <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>
-            Start with 7 days free, then pick a simple plan. Instant automated unlock via Dodo Payments—zero waiting.
+            {isPaidActive
+              ? "Your Pro subscription is active. View your plan details, switch billing cycle, or cancel auto-renewal anytime."
+              : "Start with 7 days free, then pick a simple plan. Instant automated unlock via Dodo Payments—zero waiting."}
           </p>
         </div>
+
+        {isPaidActive && (
+          <div
+            className="surface-subtle stack"
+            style={{ padding: "12px 14px", borderRadius: 12, gap: 6 }}
+          >
+            <div className="between">
+              <small className="muted">Current plan</small>
+              <strong style={{ fontSize: 13.5 }}>
+                {status.plan === "1y"
+                  ? "Yearly Pro · ₹1,999/year"
+                  : "Monthly Pro · ₹249/month"}
+              </strong>
+            </div>
+            <div className="between">
+              <small className="muted">Auto-renewal</small>
+              <span
+                className={`badge ${record.cancelAtPeriodEnd ? "warn" : "good"}`}
+                style={{ fontSize: 11 }}
+              >
+                {record.cancelAtPeriodEnd
+                  ? "Cancelled · ends after period"
+                  : "Active · recurring"}
+              </span>
+            </div>
+            <div className="between">
+              <small className="muted">
+                {record.cancelAtPeriodEnd ? "Access until" : "Next billing / valid until"}
+              </small>
+              <span style={{ fontSize: 13 }}>
+                {new Date(status.expiresAt).toLocaleDateString()} ({status.daysLeft}d left)
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="saas-benefits">
           {SAAS_BENEFITS.map((item) => (
@@ -295,8 +339,66 @@ export function SubscriptionModal({
           <CreditCard size={17} />
           {paying
             ? "Opening Dodo Checkout…"
-            : `Continue to Dodo Payments · ₹${activePlan.priceInr.toLocaleString("en-IN")}`}
+            : isPaidActive
+              ? selectedPlan === status.plan
+                ? `Extend ${activePlan.label} · ₹${activePlan.priceInr.toLocaleString("en-IN")}`
+                : `Switch to ${activePlan.label} · ₹${activePlan.priceInr.toLocaleString("en-IN")}`
+              : `Continue to Dodo Payments · ₹${activePlan.priceInr.toLocaleString("en-IN")}`}
         </button>
+
+        {isPaidActive && !record.cancelAtPeriodEnd && onCancelSubscription && (
+          confirmCancel ? (
+            <div
+              className="surface-subtle stack"
+              style={{ padding: "12px 14px", borderRadius: 12, gap: 8 }}
+            >
+              <small style={{ lineHeight: 1.5 }}>
+                Cancel auto-renewal? You keep full Pro access until{" "}
+                <strong>{new Date(status.expiresAt).toLocaleDateString()}</strong>, and your
+                data stays safe.
+              </small>
+              <div className="strip" style={{ justifyContent: "flex-end", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={cancelling}
+                  onClick={() => setConfirmCancel(false)}
+                >
+                  Keep Plan
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ background: "var(--red)", color: "#fff", borderColor: "transparent" }}
+                  disabled={cancelling}
+                  onClick={async () => {
+                    setCancelling(true);
+                    setErr("");
+                    const res = await onCancelSubscription();
+                    setCancelling(false);
+                    if (!res.ok) {
+                      setErr(res.error);
+                      return;
+                    }
+                    setOkMsg("Auto-renewal cancelled. Pro stays active through your billing period.");
+                    setConfirmCancel(false);
+                  }}
+                >
+                  {cancelling ? "Cancelling…" : "Confirm Cancel"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              style={{ color: "var(--red)", alignSelf: "center" }}
+              onClick={() => setConfirmCancel(true)}
+            >
+              Cancel Subscription Auto-Renewal
+            </button>
+          )
+        )}
 
         <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
           <small className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5 }}>
