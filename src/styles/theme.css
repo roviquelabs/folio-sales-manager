@@ -28,6 +28,11 @@
   --shadow-sheet: 0 24px 72px rgba(0, 0, 0, 0.22);
 
   --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.22, 1.12, 0.36, 1);
+  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-std: 210ms;
+  --dur-complex: 300ms;
 
   --font-body: 14px;
   --font-secondary: 13px;
@@ -2751,3 +2756,128 @@ html.dark .brand-wordmark .logo-light {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* =====================================================================
+ * Global Interaction & Motion System
+ * 1. Pulse to Confirm      (.pulse-confirm, .sync-badge, .toast)
+ * 2. Expand Same Element   (.expand-panel)
+ * 3. Crossfade Icon + Blur (.icon-swap)
+ * 4. Rubber Band Spring    (.btn:active, .mobile-fab:active, .sheet-panel)
+ * 5. Reveal with Masks     (.mask-reveal, .kpi-tile, .hero-card)
+ * 6. Stage the Focus       (.sheet-backdrop)
+ * ===================================================================== */
+
+@keyframes pulseConfirm {
+  0% { transform: scale(0.985); box-shadow: 0 0 0 0 rgba(48, 209, 88, 0.35); }
+  55% { transform: scale(1.02); box-shadow: 0 0 0 6px rgba(48, 209, 88, 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(48, 209, 88, 0); }
+}
+
+@keyframes iconBlurIn {
+  0% { opacity: 0; filter: blur(4px); transform: scale(0.84) rotate(-8deg); }
+  100% { opacity: 1; filter: blur(0); transform: scale(1) rotate(0); }
+}
+
+@keyframes maskRevealUp {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 0 14% 0 round 16px);
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 16px);
+    transform: translateY(0);
+  }
+}
+
+@keyframes springPopIn {
+  0% { opacity: 0; transform: translateY(10px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 1. Pulse to Confirm */
+.pulse-confirm,
+.sync-badge[data-state="synced"] {
+  animation: pulseConfirm var(--dur-complex) var(--ease-apple);
+}
+
+.toast {
+  animation: springPopIn var(--dur-std) var(--ease-spring), pulseConfirm 420ms var(--ease-apple);
+}
+
+/* 2. Expand the Same Element */
+.expand-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--dur-std) var(--ease-apple),
+    opacity var(--dur-fast) var(--ease-apple);
+}
+.expand-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.expand-panel > .expand-panel-inner {
+  overflow: hidden;
+}
+
+/* 3. Crossfade Icons with Blur */
+.icon-swap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: iconBlurIn var(--dur-fast) var(--ease-apple) both;
+}
+
+/* 4. Rubber Band Past the Edge (restrained spring on interactive controls) */
+.btn,
+.mobile-fab,
+.nav-btn {
+  transition: transform var(--dur-fast) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-apple),
+    color var(--dur-fast) var(--ease-apple),
+    border-color var(--dur-fast) var(--ease-apple),
+    box-shadow var(--dur-fast) var(--ease-apple);
+}
+.btn:active:not(:disabled),
+.mobile-fab:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* 5. Reveal with Masks */
+.mask-reveal {
+  animation: maskRevealUp var(--dur-complex) var(--ease-apple) both;
+}
+.hero-card,
+.kpi-tile {
+  animation: maskRevealUp var(--dur-std) var(--ease-apple) both;
+}
+.kpi-grid .kpi-tile:nth-child(2) { animation-delay: 25ms; }
+.kpi-grid .kpi-tile:nth-child(3) { animation-delay: 50ms; }
+.kpi-grid .kpi-tile:nth-child(4) { animation-delay: 75ms; }
+
+/* 6. Stage the Focus */
+.sheet-backdrop {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: opacity var(--dur-std) var(--ease-apple);
+}
+.sheet-panel {
+  animation: springPopIn var(--dur-complex) var(--ease-spring) both;
+}
+
+/* Clean, restrained dashboard polish */
+.topbar {
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+.kpi-tile {
+  transition: transform var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-apple),
+    box-shadow var(--dur-fast) var(--ease-apple);
+}
+.kpi-tile:hover {
+  border-color: var(--line-strong);
+}
+

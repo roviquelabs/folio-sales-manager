@@ -103,7 +103,11 @@ async function tryServerRefresh(
       accessToken?: string;
       user?: GoogleUser;
     };
-    if (data.configured === false) return { state: "unconfigured" };
+    if (data.configured === false) {
+      serverOAuthConfiguredCache = false;
+      return { state: "unconfigured" };
+    }
+    serverOAuthConfiguredCache = true;
     if (data.ok && data.accessToken && data.user?.email) {
       return {
         state: "ok",
@@ -185,6 +189,29 @@ async function loadGis(): Promise<GIS> {
 }
 
 let activeSilentRefresh: Promise<string | null> | null = null;
+let activeSignIn: Promise<DriveSession> | null = null;
+let serverOAuthConfiguredCache: boolean | null = null;
+
+function authDebug(event: string, detail?: Record<string, unknown>) {
+  if (typeof console === "undefined" || !console.debug) return;
+  if (import.meta.env?.DEV) {
+    console.debug("[folio-auth]", event, detail || {});
+  }
+}
+
+function formatGisError(err?: { type?: string; message?: string }): string {
+  const type = String(err?.type || "").toLowerCase();
+  if (type === "popup_failed_to_open") {
+    return "Browser blocked the Google sign-in popup. Allow popups for this site and try again.";
+  }
+  if (type === "popup_closed") {
+    return "Google sign-in window was closed before finishing.";
+  }
+  if (type) {
+    return `Google sign-in could not complete (${type}).`;
+  }
+  return err?.message || "Google sign-in could not complete. Please try again.";
+}
 
 async function fetchWithTimeout(
   url: string,
@@ -324,68 +351,99 @@ export async function signInWithGoogle(hintEmail = ""): Promise<DriveSession> {
   if (!CLIENT_ID) {
     throw Error("Add VITE_GOOGLE_CLIENT_ID to .env.local to connect Google");
   }
-  const gis = await loadGis();
+  if (activeSignIn) return activeSignIn;
 
-  // Prefer OAuth2 Authorization Code flow (offline access -> persistent server-side refresh token)
-  if (typeof gis.accounts.oauth2.initCodeClient === "function") {
-    const code = await new Promise<string>((resolve, reject) => {
+  activeSignIn = (async () => {
+    const gis = await loadGis();
+
+    // Use server-side Authorization Code flow ONLY when we know GOOGLE_CLIENT_SECRET is configured.
+    // Never open an initCodeClient popup and then fall back to a second popup after an await,
+    // because the async fetch loses browser user-gesture activation and causes Brave/Chrome to block popup #2.
+    const useServerCodeFlow =
+      serverOAuthConfiguredCache === true &&
+      typeof gis.accounts.oauth2.initCodeClient === "function";
+
+    authDebug("signin:start", { useServerCodeFlow, hasHint: Boolean(hintEmail) });
+
+    if (useServerCodeFlow) {
+      const code = await new Promise<string>((resolve, reject) => {
+        gis.accounts.oauth2
+          .initCodeClient!({
+            client_id: CLIENT_ID,
+            scope: SCOPES,
+            ux_mode: "popup",
+            select_account: !hintEmail,
+            hint: hintEmail || undefined,
+            error_callback: (err: { type?: string; message?: string }) => {
+              authDebug("signin:code_error", { type: err?.type });
+              reject(Error(formatGisError(err)));
+            },
+            callback: (r: { code?: string; error?: string; error_description?: string }) => {
+              if (r.code) {
+                resolve(r.code);
+              } else {
+                authDebug("signin:code_callback_error", { error: r.error });
+                reject(Error(r.error_description || r.error || "Google sign-in failed"));
+              }
+            },
+          })
+          .requestCode();
+      });
+      const exchanged = await exchangeAuthCodeWithServer(code);
+      if (exchanged) return exchanged;
+      throw Error("Server OAuth session exchange is unavailable. Please try again.");
+    }
+
+    // Single-popup GIS token flow (keeps click user-gesture intact when server secret isn't configured)
+    const token = await new Promise<string>((resolve, reject) => {
       gis.accounts.oauth2
-        .initCodeClient!({
+        .initTokenClient({
           client_id: CLIENT_ID,
           scope: SCOPES,
-          ux_mode: "popup",
-          select_account: !hintEmail,
+          include_granted_scopes: false,
           hint: hintEmail || undefined,
-          error_callback: () => reject(Error("Google sign-in was cancelled")),
-          callback: (r: { code?: string; error?: string }) =>
-            r.code
-              ? resolve(r.code)
-              : reject(Error(r.error || "Google sign-in failed")),
+          error_callback: (err: { type?: string; message?: string }) => {
+            authDebug("signin:token_error", { type: err?.type });
+            reject(Error(formatGisError(err)));
+          },
+          callback: (r: { access_token?: string; error?: string; error_description?: string }) => {
+            if (r.access_token) {
+              resolve(r.access_token);
+            } else {
+              authDebug("signin:token_callback_error", { error: r.error });
+              reject(Error(r.error_description || r.error || "Google sign-in failed"));
+            }
+          },
         })
-        .requestCode();
+        .requestAccessToken({ prompt: hintEmail ? "" : "select_account" });
     });
-    const exchanged = await exchangeAuthCodeWithServer(code);
-    if (exchanged) return exchanged;
-  }
 
-  // Fallback when server-side OAuth secret is not configured yet
-  const token = await new Promise<string>((resolve, reject) => {
-    gis.accounts.oauth2
-      .initTokenClient({
-        client_id: CLIENT_ID,
-        scope: SCOPES,
-        include_granted_scopes: false,
-        hint: hintEmail || undefined,
-        error_callback: () => reject(Error("Google sign-in was cancelled")),
-        callback: (r: { access_token?: string; error?: string }) =>
-          r.access_token
-            ? resolve(r.access_token)
-            : reject(Error(r.error || "Google sign-in failed")),
-      })
-      .requestAccessToken({ prompt: hintEmail ? "" : "select_account" });
+    const infoRes = await fetchWithTimeout(
+      "https://www.googleapis.com/oauth2/v3/userinfo",
+      { headers: { Authorization: `Bearer ${token}` } },
+      8000,
+    );
+    if (!infoRes.ok) throw Error("Could not read Google account profile");
+    const info = (await infoRes.json()) as {
+      email?: string;
+      name?: string;
+      picture?: string;
+    };
+    if (!info.email) throw Error("Google email missing");
+
+    return {
+      token,
+      user: {
+        email: info.email.toLowerCase(),
+        name: info.name || info.email,
+        picture: info.picture,
+      },
+    };
+  })().finally(() => {
+    activeSignIn = null;
   });
 
-  const infoRes = await fetchWithTimeout(
-    "https://www.googleapis.com/oauth2/v3/userinfo",
-    { headers: { Authorization: `Bearer ${token}` } },
-    8000,
-  );
-  if (!infoRes.ok) throw Error("Could not read Google account profile");
-  const info = (await infoRes.json()) as {
-    email?: string;
-    name?: string;
-    picture?: string;
-  };
-  if (!info.email) throw Error("Google email missing");
-
-  return {
-    token,
-    user: {
-      email: info.email.toLowerCase(),
-      name: info.name || info.email,
-      picture: info.picture,
-    },
-  };
+  return activeSignIn;
 }
 
 async function driveFetch(

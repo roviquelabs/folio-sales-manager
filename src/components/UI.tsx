@@ -102,10 +102,11 @@ export function SyncBadge({
     <button
       type="button"
       className={`sync-badge ${state}`}
+      data-state={state}
       onClick={onClick}
       aria-label={`Sync status: ${label}`}
     >
-      <span className="sync-dot" aria-hidden="true" />
+      <span key={state} className="sync-dot icon-swap" aria-hidden="true" />
       <span className="sync-label-desktop">{label}</span>
       <span className="sync-label-mobile">{mobileLabel || label}</span>
     </button>

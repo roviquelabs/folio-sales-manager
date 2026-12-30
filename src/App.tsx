@@ -1394,7 +1394,9 @@ export function App() {
               aria-label="Toggle theme"
               onClick={() => setDark(!dark)}
             >
-              {dark ? <Sun size={19} /> : <Moon size={19} />}
+              <span key={dark ? "sun" : "moon"} className="icon-swap">
+                {dark ? <Sun size={19} /> : <Moon size={19} />}
+              </span>
             </button>
             <button
               type="button"
@@ -1477,24 +1479,7 @@ export function App() {
             </button>
           )}
 
-          {!session && !autoReconnecting && lastEmail && googleConfigured && (
-            <div className="info-banner">
-              <span style={{ fontSize: 12.5 }}>
-                Sync paused · <strong>{lastEmail}</strong>
-              </span>
-              <button
-                type="button"
-                className="btn btn-sm btn-accent"
-                onClick={() =>
-                  void connectGoogle(lastEmail).catch((e) =>
-                    setToast((e as Error).message),
-                  )
-                }
-              >
-                Reconnect
-              </button>
-            </div>
-          )}
+          {/* Connection status lives compactly in the top header SyncBadge to keep the dashboard calm and uncluttered. */}
 
           <div className="page-head">
             <div>
