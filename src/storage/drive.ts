@@ -849,3 +849,22 @@ export async function syncAllFromDrive(
 
   return { books: [...byId.values()], fileIds };
 }
+
+/**
+ * Read-only check verifying whether at least one Folio backup file exists in Google Drive.
+ * Never deletes, trashes, or modifies any Drive file.
+ */
+export async function checkDriveBackupExists(
+  token: string,
+  cloud: DriveTransport = googleDrive,
+): Promise<{ exists: boolean; fileCount: number; latestModifiedAt?: string }> {
+  const files = await cloud.listFiles(token);
+  const sorted = [...files].sort((a, b) =>
+    (b.modifiedTime || "").localeCompare(a.modifiedTime || ""),
+  );
+  return {
+    exists: sorted.length > 0,
+    fileCount: sorted.length,
+    latestModifiedAt: sorted[0]?.modifiedTime,
+  };
+}

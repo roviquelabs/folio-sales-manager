@@ -964,3 +964,91 @@ export async function cancelActiveSubscription(options: {
     return { ok: false, error: "Network error while cancelling subscription." };
   }
 }
+
+export type RestorePurchaseResult =
+  | { status: "restored"; record: SubscriptionRecord; message: string }
+  | { status: "none"; record: SubscriptionRecord; message: string }
+  | { status: "error"; message: string };
+
+export async function restorePurchase(options: {
+  email?: string;
+  googleToken?: string;
+  name?: string;
+  businessName?: string;
+  record: SubscriptionRecord;
+  entitlementUrlOverride?: string;
+  fetchImpl?: typeof fetch;
+  onRefreshToken?: () => Promise<string | null>;
+}): Promise<RestorePurchaseResult> {
+  const res = await syncAccountEntitlementDetailed(options);
+  if (!res.ok) {
+    return {
+      status: "error",
+      message: "Subscription verification failed. Please try again.",
+    };
+  }
+  const evaluated = evaluateSubscription(res.record);
+  if (evaluated.state === "active-paid" || evaluated.state === "active-lifetime") {
+    return {
+      status: "restored",
+      record: res.record,
+      message: "Pro subscription restored.",
+    };
+  }
+  return {
+    status: "none",
+    record: res.record,
+    message: "No active subscription found.",
+  };
+}
+
+export async function deleteAccountOnServer(options: {
+  googleToken: string;
+  confirmation: string;
+  deleteUrlOverride?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<
+  | { ok: true; cancelledSubscription: boolean; driveBackupPreserved: boolean }
+  | { ok: false; error: string }
+> {
+  const endpoint = (
+    options.deleteUrlOverride ?? resolveApiUrl("/api/account-delete")
+  ).trim();
+  const fetcher = options.fetchImpl || globalThis.fetch;
+  if (!endpoint || !fetcher || !options.googleToken) {
+    return { ok: false, error: "Sign in with Google to delete your account." };
+  }
+  try {
+    const res = await fetcher(endpoint, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${options.googleToken}`,
+      },
+      body: JSON.stringify({ confirmation: options.confirmation }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      deleted?: boolean;
+      cancelledSubscription?: boolean;
+      driveBackupPreserved?: boolean;
+      error?: string;
+    };
+    if (!res.ok || !data.deleted) {
+      return {
+        ok: false,
+        error: data.error || "Could not delete account right now. Please try again.",
+      };
+    }
+    return {
+      ok: true,
+      cancelledSubscription: Boolean(data.cancelledSubscription),
+      driveBackupPreserved: Boolean(data.driveBackupPreserved),
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "Network error while deleting account. Your account was not deleted.",
+    };
+  }
+}

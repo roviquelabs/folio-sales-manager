@@ -83,7 +83,7 @@ import {
   type PreMigrationBackup,
 } from "../storage/idb.ts";
 import { googleConfigured, type DriveSession } from "../storage/drive.ts";
-import { SegmentedControl } from "../components/UI.tsx";
+import { SegmentedControl, Sheet } from "../components/UI.tsx";
 import { SwipeToDelete } from "../components/SwipeToDelete.tsx";
 import { TransactionsChart } from "../components/TransactionsChart.tsx";
 import type { ComposerMode } from "../components/Composer.tsx";
@@ -2074,6 +2074,10 @@ export const SettingsPage = memo(function SettingsPage({
   onOpenAdmin,
   staffMode,
   onToggleStaffMode,
+  onRestorePurchase,
+  onCheckDriveBackup,
+  onSaveBackupNow,
+  onDeleteAccount,
 }: {
   book: LedgerBook;
   books: LedgerBook[];
@@ -2097,12 +2101,47 @@ export const SettingsPage = memo(function SettingsPage({
   onOpenAdmin?: () => void;
   staffMode?: boolean;
   onToggleStaffMode?: (next: boolean) => void;
+  onRestorePurchase?: () => Promise<{ status: "restored" | "none" | "error"; message: string }>;
+  onCheckDriveBackup?: () => Promise<{ exists: boolean; fileCount: number; latestModifiedAt?: string }>;
+  onSaveBackupNow?: () => Promise<void>;
+  onDeleteAccount?: (confirmation: string) => Promise<{ ok: true; cancelledSubscription: boolean } | { ok: false; error: string }>;
 }) {
   const { lang, setLang, t } = useI18n();
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [savedCopies, setSavedCopies] = useState<PreMigrationBackup[]>([]);
+  const [restoreState, setRestoreState] = useState<"idle" | "checking" | "restored" | "none" | "error">("idle");
+  const [restoreMsg, setRestoreMsg] = useState("");
+  const [showDeleteSheet, setShowDeleteSheet] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [backupCheck, setBackupCheck] = useState<
+    | { state: "idle" | "checking" | "error"; message?: string }
+    | { state: "done"; exists: boolean; fileCount: number; latestModifiedAt?: string }
+  >({ state: "idle" });
+  const [savingBackupForDelete, setSavingBackupForDelete] = useState(false);
+
+  async function openDeleteAccountDialog() {
+    setDeleteConfirmText("");
+    setDeleteError("");
+    setShowDeleteSheet(true);
+    if (onCheckDriveBackup && session) {
+      setBackupCheck({ state: "checking" });
+      try {
+        const res = await onCheckDriveBackup();
+        setBackupCheck({ state: "done", ...res });
+      } catch {
+        setBackupCheck({
+          state: "error",
+          message: "Could not verify Drive backup right now. Check your connection.",
+        });
+      }
+    } else {
+      setBackupCheck({ state: "idle" });
+    }
+  }
   const [confirmRestoreId, setConfirmRestoreId] = useState("");
 
   useEffect(() => {
@@ -3117,7 +3156,7 @@ export const SettingsPage = memo(function SettingsPage({
           </div>
         )}
 
-        <div className="strip">
+        <div className="strip" style={{ flexWrap: "wrap", gap: 8 }}>
           {subStatus.state !== "active-lifetime" && (
             <button
               type="button"
@@ -3128,6 +3167,23 @@ export const SettingsPage = memo(function SettingsPage({
               {subStatus.state === "active-paid"
                 ? "Extend / Manage Plan"
                 : "Upgrade via Dodo Payments"}
+            </button>
+          )}
+          {onRestorePurchase && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={restoreState === "checking"}
+              onClick={async () => {
+                setRestoreState("checking");
+                setRestoreMsg("Checking subscription...");
+                const res = await onRestorePurchase();
+                setRestoreState(res.status);
+                setRestoreMsg(res.message);
+              }}
+            >
+              <RefreshCw size={14} />
+              {restoreState === "checking" ? "Checking…" : "Restore Purchase"}
             </button>
           )}
           {onOpenAdmin && Boolean(subRecord.isAdmin) && (
@@ -3141,7 +3197,199 @@ export const SettingsPage = memo(function SettingsPage({
             </button>
           )}
         </div>
+        {restoreMsg && (
+          <small
+            role="status"
+            style={{
+              color:
+                restoreState === "restored"
+                  ? "var(--green)"
+                  : restoreState === "error"
+                    ? "var(--red)"
+                    : "var(--ink-2)",
+            }}
+          >
+            {restoreMsg}
+          </small>
+        )}
       </section>
+
+      {/* Account & Delete Account (Preserve Google Drive Backup) */}
+      {accountEmail && onDeleteAccount && !staffMode && (
+        <section className="surface stack">
+          <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span
+                className="row-icon"
+                style={{ background: "var(--red-soft)", color: "var(--red)" }}
+              >
+                <Trash2 size={18} />
+              </span>
+              <div>
+                <h3 style={{ margin: 0 }}>Account</h3>
+                <small className="muted">
+                  Signed in as <strong>{accountEmail}</strong>. Deleting your Folio account
+                  preserves all Google Drive backups.
+                </small>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ color: "var(--red)", borderColor: "var(--red)" }}
+              onClick={() => void openDeleteAccountDialog()}
+            >
+              <Trash2 size={14} />
+              Delete Account
+            </button>
+          </div>
+        </section>
+      )}
+
+      {showDeleteSheet && (
+        <Sheet
+          title="Delete Folio Account"
+          onClose={() => {
+            if (!deleteBusy) setShowDeleteSheet(false);
+          }}
+        >
+          <div className="stack" style={{ gap: 12 }}>
+            <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+              This will permanently delete your Folio account (<strong>{accountEmail}</strong>)
+              and server-side records. This cannot be undone.
+            </p>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6, color: "var(--ink-2)" }}>
+              <li><strong>Google Drive backups are NOT deleted</strong> and stay in your Google Drive.</li>
+              <li>Any active Pro subscription auto-renewal will be cancelled before deletion.</li>
+              <li>If subscription cancellation fails, your account will not be deleted.</li>
+            </ul>
+
+            {backupCheck.state === "checking" && (
+              <small className="muted">Checking Google Drive backup…</small>
+            )}
+            {backupCheck.state === "done" && backupCheck.exists && (
+              <div className="surface-subtle" style={{ padding: "10px 12px", borderRadius: 12 }}>
+                <span className="badge good" style={{ marginBottom: 4 }}>Drive backup verified</span>
+                <div style={{ fontSize: 12.5, color: "var(--ink-2)" }}>
+                  {backupCheck.fileCount} backup file{backupCheck.fileCount === 1 ? "" : "s"} found in
+                  your Google Drive
+                  {backupCheck.latestModifiedAt
+                    ? ` (latest: ${new Date(backupCheck.latestModifiedAt).toLocaleString()})`
+                    : ""}
+                  . They will be preserved.
+                </div>
+              </div>
+            )}
+            {backupCheck.state === "done" && !backupCheck.exists && (
+              <div className="surface-subtle stack" style={{ padding: "10px 12px", borderRadius: 12, gap: 8 }}>
+                <span className="badge warn">No Drive backup found</span>
+                <small className="muted">
+                  Save a backup before deleting so you can restore your data later.
+                </small>
+                {onSaveBackupNow && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={savingBackupForDelete}
+                    onClick={async () => {
+                      setSavingBackupForDelete(true);
+                      setDeleteError("");
+                      try {
+                        await onSaveBackupNow();
+                        if (onCheckDriveBackup) {
+                          const res = await onCheckDriveBackup();
+                          setBackupCheck({ state: "done", ...res });
+                        }
+                      } catch (err) {
+                        setDeleteError(
+                          (err as Error).message ||
+                            "Backup creation failed. Please try again before deleting.",
+                        );
+                      } finally {
+                        setSavingBackupForDelete(false);
+                      }
+                    }}
+                  >
+                    <Cloud size={14} />
+                    {savingBackupForDelete ? "Saving backup…" : "Save backup to Drive now"}
+                  </button>
+                )}
+              </div>
+            )}
+            {backupCheck.state === "error" && (
+              <small style={{ color: "var(--amber)" }}>{backupCheck.message}</small>
+            )}
+
+            <label className="stack" style={{ gap: 6 }}>
+              <small className="muted">
+                Type <strong>DELETE ACCOUNT</strong> to confirm permanent deletion:
+              </small>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE ACCOUNT"
+                autoComplete="off"
+                disabled={deleteBusy}
+              />
+            </label>
+
+            {deleteError && (
+              <small role="alert" style={{ color: "var(--red)" }}>
+                {deleteError}
+              </small>
+            )}
+
+            <div className="strip" style={{ justifyContent: "flex-end", gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={deleteBusy}
+                onClick={() => setShowDeleteSheet(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  background:
+                    deleteConfirmText.trim() === "DELETE ACCOUNT"
+                      ? "var(--red)"
+                      : "var(--subtle)",
+                  color:
+                    deleteConfirmText.trim() === "DELETE ACCOUNT" ? "#fff" : "var(--ink-3)",
+                  borderColor: "transparent",
+                }}
+                disabled={
+                  deleteBusy ||
+                  deleteConfirmText.trim() !== "DELETE ACCOUNT" ||
+                  !session
+                }
+                onClick={async () => {
+                  if (!onDeleteAccount) return;
+                  setDeleteBusy(true);
+                  setDeleteError("");
+                  const res = await onDeleteAccount(deleteConfirmText.trim());
+                  setDeleteBusy(false);
+                  if (!res.ok) {
+                    setDeleteError(res.error);
+                    return;
+                  }
+                  setShowDeleteSheet(false);
+                }}
+              >
+                {deleteBusy ? "Deleting…" : "Delete Account Permanently"}
+              </button>
+            </div>
+            {!session && (
+              <small className="muted">
+                Reconnect your Google account first to verify your identity before deleting.
+              </small>
+            )}
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 });

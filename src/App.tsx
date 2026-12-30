@@ -72,9 +72,11 @@ import {
 } from "./core/i18n.ts";
 import { loadPinRecord, type PinRecord } from "./core/pin.ts";
 import {
+  deleteAccountOnServer,
   evaluateSubscription,
   loadOrStartSubscription,
   loadPendingDodoOrder,
+  restorePurchase,
   syncAccountEntitlementDetailed,
   verifyDodoPaymentReturn,
   type PaidPlanId,
@@ -87,6 +89,7 @@ import {
   saveLocalBook,
 } from "./storage/idb.ts";
 import {
+  checkDriveBackupExists,
   googleConfigured,
   restoreGoogleSessionSilently,
   signInWithGoogle,
@@ -1845,6 +1848,73 @@ export function App() {
                   onOpenAdmin={() => {
                     if (blockIfStaff("admin")) return;
                     setShowAdmin(true);
+                  }}
+                  onRestorePurchase={async () => {
+                    if (!session?.token || !activeEmail) {
+                      return {
+                        status: "error",
+                        message: "Sign in with Google first to restore your purchase.",
+                      };
+                    }
+                    const res = await restorePurchase({
+                      email: activeEmail,
+                      googleToken: session.token,
+                      name: session.user.name,
+                      record: subRecord,
+                      onRefreshToken: async () => {
+                        const refreshed = await silentRefreshGoogleToken(activeEmail);
+                        if (refreshed) {
+                          setSession((prev) =>
+                            prev ? { ...prev, token: refreshed } : prev,
+                          );
+                        }
+                        return refreshed;
+                      },
+                    });
+                    if (res.status === "restored" || res.status === "none") {
+                      setSubRecord(res.record);
+                      setEntitlementState("verified");
+                      setEntitlementError("");
+                    }
+                    return { status: res.status, message: res.message };
+                  }}
+                  onCheckDriveBackup={
+                    session
+                      ? () => checkDriveBackupExists(session.token)
+                      : undefined
+                  }
+                  onSaveBackupNow={
+                    session
+                      ? async () => {
+                          await syncBookNow(
+                            book,
+                            session.token,
+                            undefined,
+                            fileIdsRef.current[book.id],
+                          );
+                        }
+                      : undefined
+                  }
+                  onDeleteAccount={async (confirmation) => {
+                    if (!session?.token) {
+                      return {
+                        ok: false,
+                        error: "Sign in with Google first to delete your account.",
+                      };
+                    }
+                    const res = await deleteAccountOnServer({
+                      googleToken: session.token,
+                      confirmation,
+                    });
+                    if (!res.ok) return res;
+                    signOut();
+                    setToast(
+                      "Account deleted. Your Google Drive backup was preserved.",
+                    );
+                    return {
+                      ok: true,
+                      cancelledSubscription: res.cancelledSubscription,
+                    };
                   }}
                   staffMode={staffMode}
                   onToggleStaffMode={(next) => {
