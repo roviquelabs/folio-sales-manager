@@ -163,7 +163,16 @@ export async function cancelDodoSubscription(
     },
   );
   if (!res.ok) {
-    throw new Error(`Dodo cancellation failed (${res.status})`);
+    const errBody = await res.json().catch(() => ({}));
+    const detail = String(errBody?.message || errBody?.error || "").trim();
+    const err = new Error(
+      detail
+        ? `Dodo cancellation failed (${res.status}): ${detail.slice(0, 140)}`
+        : `Dodo cancellation failed (${res.status})`,
+    );
+    err.status = res.status;
+    err.detail = detail;
+    throw err;
   }
   return res.json();
 }

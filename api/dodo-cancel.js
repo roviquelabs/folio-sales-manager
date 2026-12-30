@@ -66,6 +66,13 @@ export default async function handler(req, res) {
       sendSafeError(res, 503, "Service temporarily unavailable. Please try again.", err);
       return;
     }
-    sendSafeError(res, 502, "Unable to cancel subscription right now. Please try again.", err);
+    const detail = err?.detail ? `: ${String(err.detail).slice(0, 140)}` : "";
+    const statusHint = err?.status ? ` (${err.status})` : "";
+    sendSafeError(
+      res,
+      502,
+      `Unable to cancel subscription${statusHint}${detail}. Please try again.`,
+      err,
+    );
   }
 }
