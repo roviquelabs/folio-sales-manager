@@ -96,6 +96,7 @@ export function applyStrictCors(req, res) {
     }
     if (typeof res?.setHeader === "function") {
       res.setHeader("Access-Control-Allow-Origin", originHeader);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
     }
   }
 

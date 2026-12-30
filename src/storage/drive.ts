@@ -8,6 +8,9 @@ type GIS = {
       initTokenClient: (options: Record<string, unknown>) => {
         requestAccessToken: (override?: Record<string, unknown>) => void;
       };
+      initCodeClient?: (options: Record<string, unknown>) => {
+        requestCode: () => void;
+      };
     };
   };
 };
@@ -59,6 +62,79 @@ const SCOPES = [
 
 const CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || "";
 export const googleConfigured = !!CLIENT_ID;
+
+const WEB_APP_URL = String(import.meta.env?.VITE_WEB_APP_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+
+function authApiUrl(path: string): string {
+  if (typeof window === "undefined") return path;
+  const host = window.location.hostname;
+  const isNative =
+    window.location.protocol === "capacitor:" ||
+    (host === "localhost" && window.location.protocol === "https:") ||
+    host === "127.0.0.1";
+  return isNative && WEB_APP_URL ? `${WEB_APP_URL}${path}` : path;
+}
+
+type ServerRefreshResult =
+  | { state: "ok"; session: DriveSession }
+  | { state: "needs_auth"; revoked?: boolean }
+  | { state: "unconfigured" }
+  | { state: "transient" };
+
+async function tryServerRefresh(
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
+): Promise<ServerRefreshResult> {
+  try {
+    const res = await fetchImpl(authApiUrl("/api/auth-google-refresh"), {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!res.ok) {
+      return res.status === 404 ? { state: "unconfigured" } : { state: "transient" };
+    }
+    const data = (await res.json()) as {
+      ok?: boolean;
+      configured?: boolean;
+      needsAuth?: boolean;
+      revoked?: boolean;
+      transient?: boolean;
+      accessToken?: string;
+      user?: GoogleUser;
+    };
+    if (data.configured === false) return { state: "unconfigured" };
+    if (data.ok && data.accessToken && data.user?.email) {
+      return {
+        state: "ok",
+        session: {
+          token: data.accessToken,
+          user: {
+            email: data.user.email.toLowerCase(),
+            name: data.user.name || data.user.email,
+            picture: data.user.picture,
+          },
+        },
+      };
+    }
+    if (data.needsAuth) return { state: "needs_auth", revoked: Boolean(data.revoked) };
+    return { state: "transient" };
+  } catch {
+    return { state: "transient" };
+  }
+}
+
+export async function signOutGoogleServer(): Promise<void> {
+  try {
+    await fetchWithTimeout(
+      authApiUrl("/api/auth-google-logout"),
+      { method: "POST", credentials: "include" },
+      6_000,
+    );
+  } catch {
+    // Best-effort server logout
+  }
+}
 
 export const DRIVE_BACKUP_FOLDER = "Folio Sales Manager Backup";
 export const DRIVE_FILE_PREFIX = "Folio Sales Manager Backup - ";
@@ -124,11 +200,23 @@ async function fetchWithTimeout(
   }
 }
 
-export async function silentRefreshGoogleToken(hintEmail = ""): Promise<string | null> {
-  if (!CLIENT_ID || !hintEmail) return null;
+export async function silentRefreshGoogleToken(
+  hintEmail = "",
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) =>
+    fetchWithTimeout(url, init || {}, 8_000),
+): Promise<string | null> {
+  if (!CLIENT_ID && !hintEmail) return null;
   if (activeSilentRefresh) return activeSilentRefresh;
   activeSilentRefresh = (async () => {
     try {
+      // 1. Prefer server-side HttpOnly session + encrypted refresh token (works in Brave, reloads, restarts)
+      const server = await tryServerRefresh(fetchImpl);
+      if (server.state === "ok") return server.session.token;
+      if (server.state === "needs_auth") return null;
+
+      // 2. Fallback to GIS silent token refresh only when server OAuth isn't configured
+      if (!CLIENT_ID || !hintEmail || typeof window === "undefined") return null;
+      if (server.state !== "unconfigured") return null;
       const gis = await loadGis();
       return await new Promise<string | null>((resolve) => {
         const timer = setTimeout(() => resolve(null), 6000);
@@ -165,7 +253,15 @@ export async function restoreGoogleSessionSilently(
 ): Promise<DriveSession | null> {
   const cleanHint = hintEmail.trim().toLowerCase();
   if (!cleanHint) return null;
-  const token = await silentRefreshGoogleToken(cleanHint);
+
+  // 1. Primary path: server-side HttpOnly session cookie + encrypted refresh token
+  const server = await tryServerRefresh(fetchImpl);
+  if (server.state === "ok") return server.session;
+  if (server.state === "needs_auth" || server.state === "transient") return null;
+
+  // 2. Fallback path (only if GOOGLE_CLIENT_SECRET is not yet configured on server)
+  if (!CLIENT_ID || typeof window === "undefined") return null;
+  const token = await silentRefreshGoogleToken(cleanHint, fetchImpl);
   if (!token) return null;
   try {
     const infoRes = await fetchImpl("https://www.googleapis.com/oauth2/v3/userinfo", {
@@ -191,11 +287,68 @@ export async function restoreGoogleSessionSilently(
   }
 }
 
+async function exchangeAuthCodeWithServer(code: string): Promise<DriveSession | null> {
+  const res = await fetchWithTimeout(
+    authApiUrl("/api/auth-google-exchange"),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, redirectUri: "postmessage" }),
+    },
+    10_000,
+  );
+  if (res.status === 404) return null;
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    configured?: boolean;
+    accessToken?: string;
+    user?: GoogleUser;
+    error?: string;
+  };
+  if (data.configured === false) return null;
+  if (!res.ok || !data.ok || !data.accessToken || !data.user?.email) {
+    throw Error(data.error || "Could not complete Google sign-in");
+  }
+  return {
+    token: data.accessToken,
+    user: {
+      email: data.user.email.toLowerCase(),
+      name: data.user.name || data.user.email,
+      picture: data.user.picture,
+    },
+  };
+}
+
 export async function signInWithGoogle(hintEmail = ""): Promise<DriveSession> {
   if (!CLIENT_ID) {
     throw Error("Add VITE_GOOGLE_CLIENT_ID to .env.local to connect Google");
   }
   const gis = await loadGis();
+
+  // Prefer OAuth2 Authorization Code flow (offline access -> persistent server-side refresh token)
+  if (typeof gis.accounts.oauth2.initCodeClient === "function") {
+    const code = await new Promise<string>((resolve, reject) => {
+      gis.accounts.oauth2
+        .initCodeClient!({
+          client_id: CLIENT_ID,
+          scope: SCOPES,
+          ux_mode: "popup",
+          select_account: !hintEmail,
+          hint: hintEmail || undefined,
+          error_callback: () => reject(Error("Google sign-in was cancelled")),
+          callback: (r: { code?: string; error?: string }) =>
+            r.code
+              ? resolve(r.code)
+              : reject(Error(r.error || "Google sign-in failed")),
+        })
+        .requestCode();
+    });
+    const exchanged = await exchangeAuthCodeWithServer(code);
+    if (exchanged) return exchanged;
+  }
+
+  // Fallback when server-side OAuth secret is not configured yet
   const token = await new Promise<string>((resolve, reject) => {
     gis.accounts.oauth2
       .initTokenClient({

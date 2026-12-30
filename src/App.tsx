@@ -90,6 +90,7 @@ import {
   googleConfigured,
   restoreGoogleSessionSilently,
   signInWithGoogle,
+  signOutGoogleServer,
   silentRefreshGoogleToken,
   syncAllFromDrive,
   syncBookNow,
@@ -983,6 +984,7 @@ export function App() {
         // Ignore revoke errors on local sign-out
       }
     }
+    void signOutGoogleServer();
     setSession(undefined);
     localStorage.removeItem("ledgerlyEmail");
     localStorage.removeItem("ledgerlyBookId");
