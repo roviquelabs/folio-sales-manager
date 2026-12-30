@@ -88,6 +88,7 @@ import {
 } from "./storage/idb.ts";
 import {
   googleConfigured,
+  restoreGoogleSessionSilently,
   signInWithGoogle,
   silentRefreshGoogleToken,
   syncAllFromDrive,
@@ -325,6 +326,7 @@ export function App() {
   const [lang, setLangState] = useState<LangCode>(() => getSavedLang());
   const [toast, setToast] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [autoReconnecting, setAutoReconnecting] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(
     null,
@@ -344,6 +346,7 @@ export function App() {
 
   const fileIdsRef = useRef<Record<string, string>>({});
   const inFlightRef = useRef(false);
+  const autoReconnectRef = useRef(false);
   const queuedBookRef = useRef<LedgerBook | null>(null);
   const lastPullAtRef = useRef(0);
   const syncErrorRef = useRef("");
@@ -668,6 +671,15 @@ export function App() {
       }
       syncErrorRef.current = "";
       lastPullAtRef.current = Date.now();
+      try {
+        if (typeof BroadcastChannel !== "undefined") {
+          const ch = new BroadcastChannel("folio-drive-sync");
+          ch.postMessage({ type: "synced", at: lastPullAtRef.current, email: emailScope });
+          ch.close();
+        }
+      } catch {
+        // BroadcastChannel optional
+      }
       setSyncState("synced");
       setSyncLabel("Synced · Drive");
       setLastSyncedAt(new Date().toLocaleTimeString());
@@ -767,6 +779,15 @@ export function App() {
       }
       syncErrorRef.current = "";
       lastPullAtRef.current = Date.now();
+      try {
+        if (typeof BroadcastChannel !== "undefined") {
+          const ch = new BroadcastChannel("folio-drive-sync");
+          ch.postMessage({ type: "synced", at: lastPullAtRef.current, email: session.user.email });
+          ch.close();
+        }
+      } catch {
+        // BroadcastChannel optional
+      }
       setSyncState("synced");
       setSyncLabel("Synced · Drive");
       setLastSyncedAt(new Date().toLocaleTimeString());
@@ -845,7 +866,47 @@ export function App() {
   }, [showPlans, showConflicts, showTrash, selectedTx, composer, showMore, showAdmin, showTour]);
 
   useEffect(() => {
+    if (!lastEmail || session || !googleConfigured || signedOut || !isOnline) return;
+    if (autoReconnectRef.current) return;
+    autoReconnectRef.current = true;
+    let cancelled = false;
+    setAutoReconnecting(true);
+    void restoreGoogleSessionSilently(lastEmail)
+      .then((restored) => {
+        if (cancelled || !restored) return;
+        setSession(restored);
+        localStorage.setItem("ledgerlyEmail", restored.user.email);
+        setLastEmail(restored.user.email);
+        void pullAll(restored, restored.user.email, true);
+      })
+      .finally(() => {
+        if (!cancelled) setAutoReconnecting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lastEmail, session, signedOut, isOnline]);
+
+  useEffect(() => {
     if (!session) return;
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        channel = new BroadcastChannel("folio-drive-sync");
+        channel.onmessage = (ev: MessageEvent) => {
+          const data = ev.data as { type?: string; at?: number; email?: string } | null;
+          if (
+            data?.type === "synced" &&
+            data.email === session.user.email &&
+            typeof data.at === "number"
+          ) {
+            lastPullAtRef.current = Math.max(lastPullAtRef.current, data.at);
+          }
+        };
+      }
+    } catch {
+      channel = null;
+    }
     const onResume = () => {
       if (document.visibilityState !== "visible" || !navigator.onLine) return;
       if (Date.now() - lastPullAtRef.current < 30_000) return;
@@ -866,6 +927,7 @@ export function App() {
       window.clearInterval(refreshTimer);
       window.removeEventListener("online", onResume);
       document.removeEventListener("visibilitychange", onResume);
+      channel?.close();
     };
   }, [session]);
 
@@ -1082,16 +1144,20 @@ export function App() {
     ? "offline"
     : session
       ? syncState
-      : lastEmail
-        ? "warn"
-        : "offline";
+      : autoReconnecting
+        ? "saving"
+        : lastEmail
+          ? "warn"
+          : "offline";
   const displaySyncLabel = !isOnline
     ? "Offline"
     : session
       ? syncLabel
-      : lastEmail
-        ? "Reconnect Google"
-        : "On device";
+      : autoReconnecting
+        ? "Reconnecting…"
+        : lastEmail
+          ? "Reconnect Google"
+          : "On device";
   const displaySyncMobileLabel = !isOnline
     ? "Offline"
     : session
@@ -1102,9 +1168,11 @@ export function App() {
           : syncState === "warn"
             ? "Pending"
             : "Synced"
-      : lastEmail
-        ? "Reconnect"
-        : "Local";
+      : autoReconnecting
+        ? "Connecting"
+        : lastEmail
+          ? "Reconnect"
+          : "Local";
 
   const swUpdateReady = !!swUpdateReg;
   const hasRemoteUpdate = updateResult?.status === "update-available";
@@ -1158,7 +1226,7 @@ export function App() {
             >
               <span className="avatar">
                 {session?.user.picture ? (
-                  <img src={session.user.picture} alt="" />
+                  <img src={session.user.picture} alt="" loading="lazy" decoding="async" />
                 ) : (
                   avatarText
                 )}
@@ -1407,7 +1475,7 @@ export function App() {
             </button>
           )}
 
-          {!session && lastEmail && googleConfigured && (
+          {!session && !autoReconnecting && lastEmail && googleConfigured && (
             <div className="info-banner">
               <span style={{ fontSize: 12.5 }}>
                 Sync paused · <strong>{lastEmail}</strong>

@@ -108,29 +108,84 @@ async function loadGis(): Promise<GIS> {
   return w.google!;
 }
 
+let activeSilentRefresh: Promise<string | null> | null = null;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 15_000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function silentRefreshGoogleToken(hintEmail = ""): Promise<string | null> {
   if (!CLIENT_ID || !hintEmail) return null;
+  if (activeSilentRefresh) return activeSilentRefresh;
+  activeSilentRefresh = (async () => {
+    try {
+      const gis = await loadGis();
+      return await new Promise<string | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), 6000);
+        gis.accounts.oauth2
+          .initTokenClient({
+            client_id: CLIENT_ID,
+            scope: SCOPES,
+            include_granted_scopes: false,
+            hint: hintEmail,
+            error_callback: () => {
+              clearTimeout(timer);
+              resolve(null);
+            },
+            callback: (r: { access_token?: string }) => {
+              clearTimeout(timer);
+              resolve(r.access_token || null);
+            },
+          })
+          .requestAccessToken({ prompt: "" });
+      });
+    } catch {
+      return null;
+    } finally {
+      activeSilentRefresh = null;
+    }
+  })();
+  return activeSilentRefresh;
+}
+
+export async function restoreGoogleSessionSilently(
+  hintEmail: string,
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) =>
+    fetchWithTimeout(url, init || {}, 8_000),
+): Promise<DriveSession | null> {
+  const cleanHint = hintEmail.trim().toLowerCase();
+  if (!cleanHint) return null;
+  const token = await silentRefreshGoogleToken(cleanHint);
+  if (!token) return null;
   try {
-    const gis = await loadGis();
-    return await new Promise<string | null>((resolve) => {
-      const timer = setTimeout(() => resolve(null), 6000);
-      gis.accounts.oauth2
-        .initTokenClient({
-          client_id: CLIENT_ID,
-          scope: SCOPES,
-          include_granted_scopes: false,
-          hint: hintEmail,
-          error_callback: () => {
-            clearTimeout(timer);
-            resolve(null);
-          },
-          callback: (r: { access_token?: string }) => {
-            clearTimeout(timer);
-            resolve(r.access_token || null);
-          },
-        })
-        .requestAccessToken({ prompt: "" });
+    const infoRes = await fetchImpl("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: `Bearer ${token}` },
     });
+    if (!infoRes.ok) return null;
+    const info = (await infoRes.json()) as {
+      email?: string;
+      name?: string;
+      picture?: string;
+    };
+    if (!info.email) return null;
+    return {
+      token,
+      user: {
+        email: info.email.toLowerCase(),
+        name: info.name || info.email,
+        picture: info.picture,
+      },
+    };
   } catch {
     return null;
   }
@@ -157,9 +212,11 @@ export async function signInWithGoogle(hintEmail = ""): Promise<DriveSession> {
       .requestAccessToken({ prompt: hintEmail ? "" : "select_account" });
   });
 
-  const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const infoRes = await fetchWithTimeout(
+    "https://www.googleapis.com/oauth2/v3/userinfo",
+    { headers: { Authorization: `Bearer ${token}` } },
+    8000,
+  );
   if (!infoRes.ok) throw Error("Could not read Google account profile");
   const info = (await infoRes.json()) as {
     email?: string;
@@ -186,13 +243,14 @@ async function driveFetch(
   const isUpload = options?.isUpload ?? (!!options?.body && !options?.contentType);
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (options?.contentType) headers["Content-Type"] = options.contentType;
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `https://www.googleapis.com/${isUpload ? "upload/" : ""}drive/v3/files${path}`,
     {
       method: options?.method || (options?.body ? "POST" : "GET"),
       body: options?.body,
       headers,
     },
+    15_000,
   );
   if (res.status === 401) {
     throw Error("Google session expired. Tap Reconnect to sync.");

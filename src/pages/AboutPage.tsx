@@ -25,6 +25,10 @@ export function AboutPage() {
           <img
             src="/rovique-labs-logo.png"
             alt={APP_ORG}
+            loading="lazy"
+            decoding="async"
+            width={54}
+            height={54}
             style={{
               width: 54,
               height: 54,
