@@ -1,7 +1,7 @@
 {
   "name": "folio-sales-manager",
   "productName": "Folio - Sales Manager",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Folio - Sales Manager by Rovique Labs: Apple-minimal sales, inventory, and profit ledger with direct Google Drive sync",
   "main": "desktop/main.cjs",

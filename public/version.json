@@ -1,9 +1,22 @@
 {
   "app": "Folio - Sales Manager by Rovique Labs",
-  "version": "1.0.0",
-  "releasedAt": "2026-12-22",
-  "notes": "Initial public release with Google Drive sync, compact .lgz backups, smart SKUs, WhatsApp sharing, branded PDF invoices, and live Support & Update Center.",
+  "version": "1.0.1",
+  "releasedAt": "2026-12-30",
+  "notes": "Universal multi-variant products, Dodo Payments Pro subscriptions (Monthly ₹249 / Yearly ₹1,999 + 7-day trial), automatic Google Drive sync, Restore Purchase, Delete Account (preserving Drive backups), Business Insights, CRM, and refined Apple-minimal motion.",
   "changelog": [
+    {
+      "version": "1.0.1",
+      "date": "2026-12-30",
+      "title": "Folio - Sales Manager v1.0.1",
+      "highlights": [
+        "Universal multi-variant products with custom attributes, independent SKU, price & stock",
+        "Dodo Payments Pro billing (Monthly ₹249 / Yearly ₹1,999) with 7-day free trial, plan management & cancellation",
+        "Automatic Google Drive sync (save, focus, online, and every 2 minutes) with cross-tab deduplication",
+        "Restore Purchase and Delete Account (preserves all Google Drive backup files)",
+        "Business Insights, CRM customer segmentation, invoice print/share PDF, and Staff Mode",
+        "Polished interactions: circular Dark Mode wipe, animated numbers, toast stack, checkmark draw & smooth delete collapse"
+      ]
+    },
     {
       "version": "1.0.0",
       "date": "2026-12-22",
@@ -18,9 +31,9 @@
     }
   ],
   "stores": {
-    "webUrl": "",
+    "webUrl": "https://folio-sales-manager.vercel.app",
     "githubReleaseUrl": "https://github.com/roviquelabs/folio-sales-manager/releases",
-    "androidApkUrl": "",
+    "androidApkUrl": "https://github.com/roviquelabs/folio-sales-manager/releases/latest/download/Folio-Sales-Manager.apk",
     "windowsExeUrl": "",
     "playStoreUrl": "",
     "appStoreUrl": ""
