@@ -2077,6 +2077,7 @@ export const SettingsPage = memo(function SettingsPage({
   staffMode,
   onToggleStaffMode,
   onRestorePurchase,
+  onCancelSubscription,
   onCheckDriveBackup,
   onSaveBackupNow,
   onDeleteAccount,
@@ -2104,6 +2105,7 @@ export const SettingsPage = memo(function SettingsPage({
   staffMode?: boolean;
   onToggleStaffMode?: (next: boolean) => void;
   onRestorePurchase?: () => Promise<{ status: "restored" | "none" | "error"; message: string }>;
+  onCancelSubscription?: () => Promise<{ ok: true; record: SubscriptionRecord } | { ok: false; error: string }>;
   onCheckDriveBackup?: () => Promise<{ exists: boolean; fileCount: number; latestModifiedAt?: string }>;
   onSaveBackupNow?: () => Promise<void>;
   onDeleteAccount?: (confirmation: string) => Promise<{ ok: true; cancelledSubscription: boolean } | { ok: false; error: string }>;
@@ -2115,6 +2117,9 @@ export const SettingsPage = memo(function SettingsPage({
   const [savedCopies, setSavedCopies] = useState<PreMigrationBackup[]>([]);
   const [restoreState, setRestoreState] = useState<"idle" | "checking" | "restored" | "none" | "error">("idle");
   const [restoreMsg, setRestoreMsg] = useState("");
+  const [showCancelPlanSheet, setShowCancelPlanSheet] = useState(false);
+  const [cancelPlanBusy, setCancelPlanBusy] = useState(false);
+  const [cancelPlanError, setCancelPlanError] = useState("");
   const [showDeleteSheet, setShowDeleteSheet] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -3158,6 +3163,53 @@ export const SettingsPage = memo(function SettingsPage({
           </div>
         )}
 
+        {subStatus.state === "active-paid" && (
+          <div className="surface-subtle stack" style={{ padding: "12px 14px", borderRadius: 12, gap: 6 }}>
+            <div className="between">
+              <small className="muted">Current plan</small>
+              <strong style={{ fontSize: 13.5 }}>
+                {subStatus.plan === "1y" ? "Yearly Pro · ₹1,999/year" : "Monthly Pro · ₹249/month"}
+              </strong>
+            </div>
+            <div className="between">
+              <small className="muted">Auto-renewal</small>
+              <span
+                className={`badge ${subRecord.cancelAtPeriodEnd ? "warn" : "good"}`}
+                style={{ fontSize: 11 }}
+              >
+                {subRecord.cancelAtPeriodEnd ? "Cancelled · ends after period" : "Active · recurring"}
+              </span>
+            </div>
+            <div className="between">
+              <small className="muted">
+                {subRecord.cancelAtPeriodEnd ? "Access until" : "Next billing / valid until"}
+              </small>
+              <span style={{ fontSize: 13 }}>
+                {new Date(subStatus.expiresAt).toLocaleDateString()} ({subStatus.daysLeft}d left)
+              </span>
+            </div>
+          </div>
+        )}
+
+        {Array.isArray(subRecord.payments) && subRecord.payments.length > 0 && (
+          <div className="stack" style={{ gap: 6 }}>
+            <small className="muted" style={{ fontWeight: 600 }}>Payment history</small>
+            {subRecord.payments.slice(0, 5).map((pay, idx) => (
+              <div
+                key={pay.id || idx}
+                className="between surface-subtle"
+                style={{ padding: "8px 12px", borderRadius: 10, fontSize: 12.5 }}
+              >
+                <span>
+                  {pay.plan === "1y" ? "Yearly Pro" : "Monthly Pro"} ·{" "}
+                  {pay.date ? new Date(pay.date).toLocaleDateString() : ""}
+                </span>
+                <strong>₹{Number(pay.amountInr || 0).toLocaleString("en-IN")}</strong>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="strip" style={{ flexWrap: "wrap", gap: 8 }}>
           {subStatus.state !== "active-lifetime" && (
             <button
@@ -3167,10 +3219,25 @@ export const SettingsPage = memo(function SettingsPage({
             >
               <CreditCard size={14} />
               {subStatus.state === "active-paid"
-                ? "Extend / Manage Plan"
+                ? "Change / Switch Plan"
                 : "Upgrade via Dodo Payments"}
             </button>
           )}
+          {subStatus.state === "active-paid" &&
+            !subRecord.cancelAtPeriodEnd &&
+            onCancelSubscription && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ color: "var(--red)", borderColor: "var(--red)" }}
+                onClick={() => {
+                  setCancelPlanError("");
+                  setShowCancelPlanSheet(true);
+                }}
+              >
+                Cancel Subscription
+              </button>
+            )}
           {onRestorePurchase && (
             <button
               type="button"
@@ -3246,6 +3313,70 @@ export const SettingsPage = memo(function SettingsPage({
             </button>
           </div>
         </section>
+      )}
+
+      {showCancelPlanSheet && (
+        <Sheet
+          title="Cancel Subscription"
+          onClose={() => {
+            if (!cancelPlanBusy) setShowCancelPlanSheet(false);
+          }}
+        >
+          <div className="stack" style={{ gap: 12 }}>
+            <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+              Cancel auto-renewal for your{" "}
+              <strong>{subStatus.plan === "1y" ? "Yearly Pro" : "Monthly Pro"}</strong> plan?
+            </p>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6, color: "var(--ink-2)" }}>
+              <li>
+                You keep full Pro access until{" "}
+                <strong>{new Date(subStatus.expiresAt).toLocaleDateString()}</strong>.
+              </li>
+              <li>You will not be charged again after that date.</li>
+              <li>All your business data and Google Drive backups remain safe.</li>
+            </ul>
+            {cancelPlanError && (
+              <small role="alert" style={{ color: "var(--red)" }}>
+                {cancelPlanError}
+              </small>
+            )}
+            <div className="strip" style={{ justifyContent: "flex-end", gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={cancelPlanBusy}
+                onClick={() => setShowCancelPlanSheet(false)}
+              >
+                Keep Plan
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ background: "var(--red)", color: "#fff", borderColor: "transparent" }}
+                disabled={cancelPlanBusy || !session}
+                onClick={async () => {
+                  if (!onCancelSubscription) return;
+                  setCancelPlanBusy(true);
+                  setCancelPlanError("");
+                  const res = await onCancelSubscription();
+                  setCancelPlanBusy(false);
+                  if (!res.ok) {
+                    setCancelPlanError(res.error);
+                    return;
+                  }
+                  setShowCancelPlanSheet(false);
+                }}
+              >
+                {cancelPlanBusy ? "Cancelling…" : "Confirm Cancellation"}
+              </button>
+            </div>
+            {!session && (
+              <small className="muted">
+                Reconnect your Google account first to verify your identity before cancelling.
+              </small>
+            )}
+          </div>
+        </Sheet>
       )}
 
       {showDeleteSheet && (

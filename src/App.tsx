@@ -72,6 +72,7 @@ import {
 } from "./core/i18n.ts";
 import { loadPinRecord, type PinRecord } from "./core/pin.ts";
 import {
+  cancelActiveSubscription,
   deleteAccountOnServer,
   evaluateSubscription,
   loadOrStartSubscription,
@@ -1942,6 +1943,23 @@ export function App() {
                       setEntitlementError("");
                     }
                     return { status: res.status, message: res.message };
+                  }}
+                  onCancelSubscription={async () => {
+                    if (!session?.token) {
+                      return {
+                        ok: false,
+                        error: "Sign in with Google first to cancel your subscription.",
+                      };
+                    }
+                    const res = await cancelActiveSubscription({
+                      googleToken: session.token,
+                      record: subRecord,
+                    });
+                    if (res.ok) {
+                      setSubRecord(res.record);
+                      setToast("Subscription auto-renewal cancelled.");
+                    }
+                    return res;
                   }}
                   onCheckDriveBackup={
                     session
