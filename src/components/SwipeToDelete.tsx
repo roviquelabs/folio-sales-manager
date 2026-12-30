@@ -16,6 +16,7 @@ export function SwipeToDelete({
   const [offset, setOffset] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [collapsing, setCollapsing] = useState(false);
 
   const startRef = useRef<{
     id: number;
@@ -27,11 +28,14 @@ export function SwipeToDelete({
   const suppressClickRef = useRef(false);
 
   async function triggerDelete() {
-    if (busy) return;
+    if (busy || collapsing) return;
     setBusy(true);
     setOffset(0);
     try {
       await onDelete();
+      setCollapsing(true);
+    } catch {
+      setCollapsing(false);
     } finally {
       setBusy(false);
     }
@@ -47,7 +51,7 @@ export function SwipeToDelete({
   }
 
   return (
-    <div className="swipe-row">
+    <div className={`swipe-row${collapsing ? " delete-collapse" : ""}`}>
       <div
         className={`swipe-action${offset < -4 ? " visible" : ""}${
           offset <= -FULL_SWIPE_THRESHOLD ? " armed" : ""

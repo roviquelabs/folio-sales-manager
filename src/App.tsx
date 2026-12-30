@@ -100,7 +100,15 @@ import {
   type DriveSession,
 } from "./storage/drive.ts";
 import { APP_NAME, DEFAULT_STORES } from "./core/appMeta.ts";
-import { AppLoader, BrandWordmark, Sheet, SyncBadge } from "./components/UI.tsx";
+import {
+  AppLoader,
+  BrandWordmark,
+  Sheet,
+  SyncBadge,
+  ToastStack,
+  type ToastItem,
+  type ToastKind,
+} from "./components/UI.tsx";
 import type { ComposerMode } from "./components/Composer.tsx";
 import {
   checkForUpdates,
@@ -328,7 +336,65 @@ export function App() {
   >("idle");
   const [entitlementError, setEntitlementError] = useState("");
   const [lang, setLangState] = useState<LangCode>(() => getSavedLang());
-  const [toast, setToast] = useState("");
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastSeqRef = useRef(0);
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+  const setToast = useCallback((message: string) => {
+    const clean = message.trim();
+    if (!clean) {
+      setToasts([]);
+      return;
+    }
+    const lower = clean.toLowerCase();
+    const kind: ToastKind =
+      /fail|error|could not|unable|blocked|expired|revoked/.test(lower)
+        ? "error"
+        : /locked|offline|paused|warning|skip/.test(lower)
+          ? "warning"
+          : /saved|restored|activated|deleted|synced|updated|copied|done/.test(lower)
+            ? "success"
+            : "info";
+    const duration = kind === "error" ? 4500 : kind === "warning" ? 3600 : 2800;
+    const id = ++toastSeqRef.current;
+    setToasts((prev) => {
+      if (prev.some((t) => t.message === clean)) return prev;
+      return [...prev.slice(-3), { id, message: clean, kind }];
+    });
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, duration);
+  }, []);
+
+  const toggleTheme = useCallback(
+    (event?: React.MouseEvent<HTMLButtonElement>) => {
+      const next = !dark;
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const doc = document as Document & {
+        startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+      };
+      if (reduced || !doc.startViewTransition || !event) {
+        setDark(next);
+        return;
+      }
+      const x = event.clientX || window.innerWidth - 40;
+      const y = event.clientY || 28;
+      const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y),
+      );
+      document.documentElement.style.setProperty("--theme-wipe-x", `${x}px`);
+      document.documentElement.style.setProperty("--theme-wipe-y", `${y}px`);
+      document.documentElement.style.setProperty("--theme-wipe-r", `${Math.ceil(endRadius)}px`);
+      doc.startViewTransition(() => {
+        setDark(next);
+      });
+    },
+    [dark],
+  );
   const [connecting, setConnecting] = useState(false);
   const [autoReconnecting, setAutoReconnecting] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
@@ -481,12 +547,6 @@ export function App() {
       mounted = false;
     };
   }, [activeEmail]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(""), 2400);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   async function runUpdateCheck(manual = false) {
     setCheckingUpdates(true);
@@ -1045,11 +1105,7 @@ export function App() {
             onToast={setToast}
           />
         </Suspense>
-        {toast && (
-          <output className="toast" role="status">
-            {toast}
-          </output>
-        )}
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
       </I18nContext.Provider>
     );
   }
@@ -1395,7 +1451,7 @@ export function App() {
               type="button"
               className="btn btn-icon btn-ghost"
               aria-label="Toggle theme"
-              onClick={() => setDark(!dark)}
+              onClick={toggleTheme}
             >
               <span key={dark ? "sun" : "moon"} className="icon-swap">
                 {dark ? <Sun size={19} /> : <Moon size={19} />}
@@ -2704,11 +2760,7 @@ export function App() {
           </Suspense>
         )}
 
-      {toast && (
-        <output className="toast" role="status">
-          {toast}
-        </output>
-      )}
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
     </I18nContext.Provider>
   );

@@ -3,7 +3,7 @@ import { ArrowUpRight } from "lucide-react";
 import { formatMoney } from "../core/money.ts";
 import type { Channel } from "../core/types.ts";
 import type { DayPoint } from "../core/ledger.ts";
-import { SegmentedControl } from "./UI.tsx";
+import { AnimatedNumber, SegmentedControl } from "./UI.tsx";
 
 const METRICS = ["Net profit", "Revenue", "Expenses", "Cash flow"] as const;
 
@@ -227,7 +227,11 @@ export const TransactionsChart = memo(function TransactionsChart({
             onClick={onOpenMoney}
           >
             <strong className="hero-figure">
-              {formatMoney(shownAmount, currency)}
+              <AnimatedNumber
+                value={shownAmount}
+                format={(n) => formatMoney(n, currency)}
+                duration={active ? 140 : 320}
+              />
             </strong>
             <ArrowUpRight size={18} style={{ color: "var(--ink-3)" }} />
           </button>

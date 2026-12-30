@@ -1,5 +1,126 @@
-import { useEffect, type CSSProperties, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { AlertTriangle, Check, Info, X } from "lucide-react";
+
+export function AnimatedNumber({
+  value,
+  format,
+  duration = 320,
+}: {
+  value: number;
+  format: (v: number) => string;
+  duration?: number;
+}) {
+  const [display, setDisplay] = useState(value);
+  const fromRef = useRef(value);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const startVal = fromRef.current;
+    if (startVal === value) {
+      setDisplay(value);
+      return;
+    }
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || duration <= 0) {
+      fromRef.current = value;
+      setDisplay(value);
+      return;
+    }
+    const startAt = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startAt) / duration);
+      // Smooth cubic ease-out, never overshoots financial values
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = Math.round(startVal + (value - startVal) * eased);
+      setDisplay(next);
+      if (t < 1) {
+        rafRef.current = requestAnimationFrame(tick);
+      } else {
+        fromRef.current = value;
+        setDisplay(value);
+        rafRef.current = null;
+      }
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      fromRef.current = value;
+    };
+  }, [value, duration]);
+
+  return <>{format(display)}</>;
+}
+
+export function CheckmarkDraw({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      className="checkmark-draw"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 13l4 4L19 7" pathLength={1} />
+    </svg>
+  );
+}
+
+export type ToastKind = "success" | "warning" | "error" | "info";
+export type ToastItem = {
+  id: number;
+  message: string;
+  kind: ToastKind;
+};
+
+export function ToastStack({
+  toasts,
+  onDismiss,
+}: {
+  toasts: ToastItem[];
+  onDismiss: (id: number) => void;
+}) {
+  if (!toasts.length) return null;
+  return (
+    <div className="toast-stack" role="region" aria-label="Notifications" aria-live="polite">
+      {toasts.map((item) => (
+        <output
+          key={item.id}
+          className={`toast-item toast-${item.kind}`}
+          role={item.kind === "error" ? "alert" : "status"}
+        >
+          <span className="toast-icon" aria-hidden="true">
+            {item.kind === "success" ? (
+              <CheckmarkDraw size={15} />
+            ) : item.kind === "error" ? (
+              <AlertTriangle size={15} />
+            ) : item.kind === "warning" ? (
+              <AlertTriangle size={15} />
+            ) : (
+              <Info size={15} />
+            )}
+          </span>
+          <span className="toast-text">{item.message}</span>
+          <button
+            type="button"
+            className="toast-close"
+            aria-label="Dismiss notification"
+            onClick={() => onDismiss(item.id)}
+          >
+            {item.kind === "success" ? <X size={13} /> : <Check size={13} style={{ display: "none" }} />}
+            {item.kind !== "success" && <X size={13} />}
+          </button>
+        </output>
+      ))}
+    </div>
+  );
+}
 
 export function SegmentedControl({
   options,

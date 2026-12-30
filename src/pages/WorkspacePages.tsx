@@ -83,7 +83,7 @@ import {
   type PreMigrationBackup,
 } from "../storage/idb.ts";
 import { googleConfigured, type DriveSession } from "../storage/drive.ts";
-import { SegmentedControl, Sheet } from "../components/UI.tsx";
+import { AnimatedNumber, SegmentedControl, Sheet } from "../components/UI.tsx";
 import { SwipeToDelete } from "../components/SwipeToDelete.tsx";
 import { TransactionsChart } from "../components/TransactionsChart.tsx";
 import type { ComposerMode } from "../components/Composer.tsx";
@@ -252,7 +252,9 @@ export const HomePage = memo(function HomePage({
                 </span>
                 <ArrowUpRight size={15} style={{ color: "var(--ink-3)" }} />
               </div>
-              <strong>{formatMoney(t.value, ccy)}</strong>
+              <strong>
+                <AnimatedNumber value={t.value} format={(n) => formatMoney(n, ccy)} />
+              </strong>
             </button>
           ))}
         </div>

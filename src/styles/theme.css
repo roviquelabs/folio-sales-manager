@@ -2881,3 +2881,175 @@ html.dark .brand-wordmark .logo-light {
   border-color: var(--line-strong);
 }
 
+/* =====================================================================
+ * 10 High-Craft Transitions
+ * 1. Dark Mode Wipe       (::view-transition-new(root))
+ * 2. Number Odometer      (<AnimatedNumber />)
+ * 3. Text Decode          (.text-reveal)
+ * 4. Drag Lift            (.drag-lift)
+ * 6. Toast Stack          (.toast-stack, .toast-item)
+ * 8. Checkmark Draw       (.checkmark-draw)
+ * 10. Delete Collapse     (.delete-collapse)
+ * ===================================================================== */
+
+@keyframes themeWipeReveal {
+  from {
+    clip-path: circle(0px at var(--theme-wipe-x, 90%) var(--theme-wipe-y, 28px));
+  }
+  to {
+    clip-path: circle(var(--theme-wipe-r, 150vmax) at var(--theme-wipe-x, 90%) var(--theme-wipe-y, 28px));
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: themeWipeReveal 340ms var(--ease-apple) both;
+}
+
+@keyframes textRevealSettle {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    letter-spacing: 0.015em;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: inherit;
+  }
+}
+
+.text-reveal {
+  animation: textRevealSettle var(--dur-std) var(--ease-apple) both;
+}
+
+.drag-lift {
+  transform: scale(1.02);
+  box-shadow: var(--shadow-float);
+  z-index: 20;
+  transition: transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-apple);
+}
+
+@keyframes checkmarkDraw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+.checkmark-draw path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: checkmarkDraw 260ms var(--ease-apple) both;
+}
+
+@keyframes deleteCollapse {
+  0% {
+    opacity: 1;
+    max-height: 200px;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    max-height: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    transform: scale(0.96);
+    overflow: hidden;
+  }
+}
+
+.delete-collapse {
+  animation: deleteCollapse 220ms var(--ease-apple) forwards;
+  pointer-events: none;
+}
+
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 8px;
+  z-index: 1200;
+  pointer-events: none;
+  width: min(92vw, 420px);
+}
+
+.toast-item {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 10px 12px 10px 13px;
+  border-radius: 999px;
+  background: var(--glass-strong);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  font-size: 13px;
+  font-weight: 500;
+  animation: springPopIn var(--dur-std) var(--ease-spring) both;
+}
+
+.toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.toast-success .toast-icon { color: var(--green); }
+.toast-error .toast-icon { color: var(--red); }
+.toast-warning .toast-icon { color: var(--amber); }
+.toast-info .toast-icon { color: var(--accent); }
+
+.toast-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toast-close {
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  padding: 2px;
+  margin-left: 2px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.toast-close:hover {
+  color: var(--ink);
+  background: var(--subtle);
+}
+
+@media (max-width: 900px) {
+  .toast-stack {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root),
+  .text-reveal,
+  .checkmark-draw path,
+  .delete-collapse,
+  .toast-item {
+    animation-duration: 0.01ms !important;
+  }
+}
+
