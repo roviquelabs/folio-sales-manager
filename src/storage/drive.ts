@@ -67,24 +67,30 @@ const WEB_APP_URL = String(import.meta.env?.VITE_WEB_APP_URL || "")
   .trim()
   .replace(/\/+$/, "");
 
-function authApiUrl(path: string): string {
-  if (typeof window === "undefined") return path;
+export function isNativeOrDesktop(): boolean {
+  if (typeof window === "undefined") return false;
   const host = window.location.hostname;
-  const isNative =
+  return (
     window.location.protocol === "capacitor:" ||
     (host === "localhost" && window.location.protocol === "https:") ||
-    host === "127.0.0.1";
-  return isNative && WEB_APP_URL ? `${WEB_APP_URL}${path}` : path;
+    host === "127.0.0.1"
+  );
 }
 
-type ServerRefreshResult =
+function authApiUrl(path: string): string {
+  if (typeof window === "undefined") return path;
+  return isNativeOrDesktop() && WEB_APP_URL ? `${WEB_APP_URL}${path}` : path;
+}
+
+export type ServerRefreshResult =
   | { state: "ok"; session: DriveSession }
   | { state: "needs_auth"; revoked?: boolean }
-  | { state: "unconfigured" }
+  | { state: "unconfigured"; missing?: string[] }
   | { state: "transient" };
 
-async function tryServerRefresh(
-  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
+export async function tryServerRefresh(
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) =>
+    fetchWithTimeout(url, init || {}, 8_000),
 ): Promise<ServerRefreshResult> {
   try {
     const res = await fetchImpl(authApiUrl("/api/auth-google-refresh"), {
@@ -97,6 +103,7 @@ async function tryServerRefresh(
     const data = (await res.json()) as {
       ok?: boolean;
       configured?: boolean;
+      missing?: string[];
       needsAuth?: boolean;
       revoked?: boolean;
       transient?: boolean;
@@ -105,7 +112,10 @@ async function tryServerRefresh(
     };
     if (data.configured === false) {
       serverOAuthConfiguredCache = false;
-      return { state: "unconfigured" };
+      return {
+        state: "unconfigured",
+        missing: Array.isArray(data.missing) ? data.missing : ["GOOGLE_CLIENT_SECRET"],
+      };
     }
     serverOAuthConfiguredCache = true;
     if (data.ok && data.accessToken && data.user?.email) {
@@ -126,6 +136,30 @@ async function tryServerRefresh(
   } catch {
     return { state: "transient" };
   }
+}
+
+export async function restoreGoogleSessionWithRetry(
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) =>
+    fetchWithTimeout(url, init || {}, 8_000),
+  delaysMs: number[] = [800, 1800],
+): Promise<ServerRefreshResult> {
+  let result = await tryServerRefresh(fetchImpl);
+  for (const delay of delaysMs) {
+    if (result.state !== "transient") return result;
+    await new Promise((r) => setTimeout(r, delay));
+    result = await tryServerRefresh(fetchImpl);
+  }
+  return result;
+}
+
+export function startWebRedirectSignIn(hintEmail = ""): void {
+  const returnTo =
+    typeof window !== "undefined"
+      ? `${window.location.pathname || "/"}${window.location.search || ""}`
+      : "/";
+  const params = new URLSearchParams({ action: "login", returnTo });
+  if (hintEmail) params.set("hint", hintEmail.trim().toLowerCase());
+  window.location.assign(authApiUrl(`/api/auth-google?${params.toString()}`));
 }
 
 export async function signOutGoogleServer(): Promise<void> {
@@ -352,6 +386,27 @@ export async function signInWithGoogle(hintEmail = ""): Promise<DriveSession> {
     throw Error("Add VITE_GOOGLE_CLIENT_ID to .env.local to connect Google");
   }
   if (activeSignIn) return activeSignIn;
+
+  // On web browsers (iPhone Safari, installed PWA, Brave, Chrome), use the server
+  // authorization-code redirect flow exclusively — never blocked by popup blockers.
+  if (typeof window !== "undefined" && !isNativeOrDesktop()) {
+    if (serverOAuthConfiguredCache === null) {
+      const probe = await tryServerRefresh();
+      if (probe.state === "ok") return probe.session;
+      if (probe.state === "unconfigured") {
+        const missing = (probe.missing || ["GOOGLE_CLIENT_SECRET"]).join(", ");
+        throw Error(`Google server sign-in is not configured. Missing: ${missing}`);
+      }
+      if (probe.state === "transient") {
+        throw Error("Unable to reach sign-in server. Please try again.");
+      }
+    } else if (serverOAuthConfiguredCache === false) {
+      throw Error("Google server sign-in is not configured. Missing: GOOGLE_CLIENT_SECRET");
+    }
+    startWebRedirectSignIn(hintEmail);
+    // Keep promise pending while the browser navigates to Google OAuth
+    return new Promise<DriveSession>(() => {});
+  }
 
   activeSignIn = (async () => {
     const gis = await loadGis();

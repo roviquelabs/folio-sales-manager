@@ -18,8 +18,149 @@ function getSessionSecret() {
   return String(process.env.SESSION_SECRET || getClientSecret() || "").trim();
 }
 
+export function getMissingGoogleOAuthConfig() {
+  const missing = [];
+  if (!getClientId()) missing.push("GOOGLE_CLIENT_ID");
+  if (!getClientSecret()) missing.push("GOOGLE_CLIENT_SECRET");
+  const kv = getKvConfig();
+  if (isProductionEnv() && !kv.configured) {
+    missing.push("KV_REST_API_URL", "KV_REST_API_TOKEN");
+  }
+  return missing;
+}
+
 export function isGoogleOAuthServerConfigured() {
   return Boolean(getClientId() && getClientSecret());
+}
+
+export function getGoogleOAuthClientId() {
+  return getClientId();
+}
+
+export const OAUTH_STATE_COOKIE = "folio_gs_state";
+const STATE_KEY_PREFIX = "folio:google_state:";
+const STATE_TTL_MS = 10 * 60 * 1000;
+
+function getMemoryStateStore() {
+  const g = globalThis;
+  if (!g.__folioGoogleStateMap) g.__folioGoogleStateMap = new Map();
+  return g.__folioGoogleStateMap;
+}
+
+export function createOAuthStateCookieHeader(state) {
+  const secure = isProductionEnv() ? "; Secure" : "";
+  return `${OAUTH_STATE_COOKIE}=${encodeURIComponent(state)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secure}`;
+}
+
+export function clearOAuthStateCookieHeader() {
+  const secure = isProductionEnv() ? "; Secure" : "";
+  return `${OAUTH_STATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+export function readCookie(req, name) {
+  const rawCookie = String(req?.headers?.cookie || "");
+  if (!rawCookie) return null;
+  for (const part of rawCookie.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+export async function createAndSaveOAuthState(returnTo = "/") {
+  const state = crypto.randomBytes(24).toString("base64url");
+  const safeReturn =
+    typeof returnTo === "string" && returnTo.startsWith("/") && !returnTo.startsWith("//")
+      ? returnTo
+      : "/";
+  const payload = JSON.stringify({ returnTo: safeReturn, exp: Date.now() + STATE_TTL_MS });
+  const kv = getKvConfig();
+  if (!kv.configured) {
+    if (isProductionEnv()) throw new Error("Database is not configured.");
+    getMemoryStateStore().set(state, payload);
+    return state;
+  }
+  const key = `${STATE_KEY_PREFIX}${state}`;
+  const res = await fetch(`${kv.url}/set/${encodeURIComponent(key)}?EX=600`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${kv.token}`,
+      "Content-Type": "text/plain; charset=utf-8",
+    },
+    body: payload,
+  });
+  if (!res.ok) throw new Error("Could not store OAuth state.");
+  return state;
+}
+
+export async function consumeOAuthState(state, cookieState) {
+  const s = String(state || "").trim();
+  const c = String(cookieState || "").trim();
+  if (!s || !c) return null;
+  const sBuf = Buffer.from(s);
+  const cBuf = Buffer.from(c);
+  if (sBuf.length !== cBuf.length || !crypto.timingSafeEqual(sBuf, cBuf)) {
+    return null;
+  }
+  const kv = getKvConfig();
+  let raw = null;
+  if (!kv.configured) {
+    if (isProductionEnv()) return null;
+    const store = getMemoryStateStore();
+    raw = store.get(s) || null;
+    store.delete(s);
+  } else {
+    const key = `${STATE_KEY_PREFIX}${s}`;
+    const getRes = await fetch(`${kv.url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${kv.token}` },
+      cache: "no-store",
+    });
+    if (!getRes.ok) return null;
+    const data = await getRes.json().catch(() => ({}));
+    raw = typeof data?.result === "string" ? data.result : null;
+    // Always delete immediately so the state token is strictly single-use
+    await fetch(`${kv.url}/del/${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${kv.token}` },
+    }).catch(() => {});
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Number.isFinite(parsed?.exp) || parsed.exp < Date.now()) return null;
+    return {
+      returnTo:
+        typeof parsed.returnTo === "string" && parsed.returnTo.startsWith("/")
+          ? parsed.returnTo
+          : "/",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildGoogleAuthorizeUrl({ redirectUri, state, scope, hintEmail }) {
+  const params = new URLSearchParams({
+    client_id: getClientId(),
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope:
+      scope ||
+      [
+        "https://www.googleapis.com/auth/drive.file",
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/userinfo.profile",
+      ].join(" "),
+    access_type: "offline",
+    prompt: "consent",
+    include_granted_scopes: "false",
+    state,
+  });
+  if (hintEmail) params.set("login_hint", String(hintEmail).trim());
+  return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
 function isProductionEnv() {

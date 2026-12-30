@@ -92,7 +92,7 @@ import {
 import {
   checkDriveBackupExists,
   googleConfigured,
-  restoreGoogleSessionSilently,
+  restoreGoogleSessionWithRetry,
   signInWithGoogle,
   signOutGoogleServer,
   silentRefreshGoogleToken,
@@ -419,6 +419,11 @@ export function App() {
   const inFlightRef = useRef(false);
   const autoReconnectRef = useRef(false);
   const queuedBookRef = useRef<LedgerBook | null>(null);
+  const debouncedPushRef = useRef<number | null>(null);
+  const pendingOfflineSyncRef = useRef(
+    typeof localStorage !== "undefined" &&
+      localStorage.getItem("folioPendingDriveSync") === "1",
+  );
   const lastPullAtRef = useRef(0);
   const syncErrorRef = useRef("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -931,18 +936,48 @@ export function App() {
   }, [showPlans, showConflicts, showTrash, selectedTx, composer, showMore, showAdmin, showTour]);
 
   useEffect(() => {
-    if (!lastEmail || session || !googleConfigured || signedOut || !isOnline) return;
+    // Handle OAuth redirect callback status params cleanly without leaving them in the URL
+    const params = new URLSearchParams(window.location.search);
+    const authOk = params.get("auth_ok");
+    const authError = params.get("auth_error");
+    if (authOk || authError) {
+      const clean = new URL(window.location.href);
+      clean.searchParams.delete("auth_ok");
+      clean.searchParams.delete("auth_error");
+      window.history.replaceState({}, "", clean.toString());
+      if (authError) {
+        setToast(authError);
+        setSyncState("warn");
+        setSyncLabel("Reconnect");
+      }
+    }
+
+    if (!googleConfigured || session || signedOut || !isOnline) return;
+    if (!lastEmail && !authOk) return;
     if (autoReconnectRef.current) return;
     autoReconnectRef.current = true;
     let cancelled = false;
     setAutoReconnecting(true);
-    void restoreGoogleSessionSilently(lastEmail)
-      .then((restored) => {
-        if (cancelled || !restored) return;
-        setSession(restored);
-        localStorage.setItem("ledgerlyEmail", restored.user.email);
-        setLastEmail(restored.user.email);
-        void pullAll(restored, restored.user.email, true);
+    void restoreGoogleSessionWithRetry()
+      .then((res) => {
+        if (cancelled) return;
+        if (res.state === "ok") {
+          setSession(res.session);
+          localStorage.setItem("ledgerlyEmail", res.session.user.email);
+          setLastEmail(res.session.user.email);
+          void pullAll(res.session, res.session.user.email, true);
+        } else if (res.state === "needs_auth") {
+          setSyncState("warn");
+          setSyncLabel("Reconnect");
+        } else if (res.state === "unconfigured") {
+          const missing = (res.missing || ["GOOGLE_CLIENT_SECRET"]).join(", ");
+          setSyncState("warn");
+          setSyncLabel(`Setup needed: ${missing}`);
+        } else if (res.state === "transient") {
+          // Retain last known session state on network/5xx — never force logout
+          setSyncState("warn");
+          setSyncLabel("Offline (will sync)");
+        }
       })
       .finally(() => {
         if (!cancelled) setAutoReconnecting(false);
@@ -1025,8 +1060,27 @@ export function App() {
     });
     setActiveId(nextBook.id);
     localStorage.setItem("ledgerlyBookId", nextBook.id);
-    setToast(session ? "Saved & syncing to Drive" : "Saved on device");
-    void pushBookImmediately(nextBook);
+    setToast(session ? "Saved · syncing…" : "Saved on device");
+    if (!navigator.onLine) {
+      pendingOfflineSyncRef.current = true;
+      localStorage.setItem("folioPendingDriveSync", "1");
+      setSyncState("offline");
+      setSyncLabel("Offline (will sync)");
+      return;
+    }
+    if (debouncedPushRef.current !== null) {
+      window.clearTimeout(debouncedPushRef.current);
+    }
+    if (session) {
+      setSyncState("saving");
+      setSyncLabel("Saving");
+    }
+    debouncedPushRef.current = window.setTimeout(() => {
+      debouncedPushRef.current = null;
+      pendingOfflineSyncRef.current = false;
+      localStorage.removeItem("folioPendingDriveSync");
+      void pushBookImmediately(nextBook);
+    }, 1200);
   }
 
   async function restoreBooks(restored: LedgerBook[]) {

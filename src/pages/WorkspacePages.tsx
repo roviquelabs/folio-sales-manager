@@ -51,7 +51,7 @@ import {
   type CustomerFilter,
   type CustomerSort,
 } from "../core/crm.ts";
-import { buildPaymentReminderUrl } from "../core/reports.ts";
+import { buildPaymentReminderUrl, computeDueReminders } from "../core/reports.ts";
 import {
   filterProductsByStockAndQuery,
   groupProductsByParent,
@@ -84,6 +84,7 @@ import {
 } from "../storage/idb.ts";
 import { googleConfigured, type DriveSession } from "../storage/drive.ts";
 import { AnimatedNumber, SegmentedControl, Sheet } from "../components/UI.tsx";
+import { ReminderSheet } from "../components/ReminderSheet.tsx";
 import { SwipeToDelete } from "../components/SwipeToDelete.tsx";
 import { TransactionsChart } from "../components/TransactionsChart.tsx";
 import type { ComposerMode } from "../components/Composer.tsx";
@@ -196,6 +197,16 @@ export const HomePage = memo(function HomePage({
       t.totalMinor > t.paidMinor,
   );
 
+  const [reminderRow, setReminderRow] = useState<{
+    customerName: string;
+    phone?: string;
+    dueMinor: number;
+    invoiceNumbers: string[];
+  } | null>(null);
+  const homeReminders = useMemo(
+    () => computeDueReminders(book, todayISO()),
+    [book],
+  );
   const tiles: { label: string; value: number; tab: "Sales" | "Stock" | "Money" }[] = [
     { label: "Receivable", value: summary.receivableMinor, tab: "Sales" },
     ...(!staffMode ? [{ label: "Gross profit", value: summary.grossProfitMinor, tab: "Sales" as const }] : []),
@@ -296,22 +307,57 @@ export const HomePage = memo(function HomePage({
               Due settlements · {dueList.length}
             </h3>
           </div>
-          {dueList.length ? (
+          {homeReminders.length ? (
             <div className="row-list">
-              {dueList.slice(0, 4).map((tx) => (
-                <TxRow
-                  key={tx.id}
-                  tx={tx}
-                  currency={ccy}
-                  onSelect={onSelectTx}
-                  staffMode={staffMode}
-                />
-              ))}
+              {dueList.slice(0, 4).map((tx) => {
+                const dueAmt = Math.max(0, tx.totalMinor - tx.paidMinor);
+                return (
+                  <div key={tx.id} className="stack" style={{ gap: 4 }}>
+                    <TxRow
+                      tx={tx}
+                      currency={ccy}
+                      onSelect={onSelectTx}
+                      staffMode={staffMode}
+                    />
+                    {dueAmt > 0 && (
+                      <div style={{ display: "flex", justifyContent: "flex-end", paddingBottom: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          style={{ fontSize: 12, minHeight: 30, padding: "0 10px" }}
+                          onClick={() =>
+                            setReminderRow({
+                              customerName: tx.partyName || "Customer",
+                              phone: tx.partyPhone,
+                              dueMinor: dueAmt,
+                              invoiceNumbers: [tx.number],
+                            })
+                          }
+                        >
+                          <MessageCircle size={12} />
+                          Send reminder
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <p className="muted" style={{ margin: 0 }}>
               All customer invoices are settled.
             </p>
+          )}
+          {reminderRow && (
+            <ReminderSheet
+              customerName={reminderRow.customerName}
+              phone={reminderRow.phone}
+              dueMinor={reminderRow.dueMinor}
+              invoiceNumbers={reminderRow.invoiceNumbers}
+              businessName={book.profile.name}
+              currency={ccy}
+              onClose={() => setReminderRow(null)}
+            />
           )}
 
           <div
