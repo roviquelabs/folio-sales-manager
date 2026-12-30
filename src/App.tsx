@@ -977,6 +977,12 @@ export function App() {
       void pullAll(session, session.user.email, true);
       void runEntitlementSync();
     };
+    const autoSyncTimer = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (inFlightRef.current) return;
+      if (Date.now() - lastPullAtRef.current < 90_000) return;
+      void pullAll(session, session.user.email, true);
+    }, 2 * 60 * 1000);
     const refreshTimer = window.setInterval(() => {
       if (!navigator.onLine) return;
       void silentRefreshGoogleToken(session.user.email).then((refreshed) => {
@@ -986,10 +992,13 @@ export function App() {
       });
     }, 45 * 60 * 1000);
     window.addEventListener("online", onResume);
+    window.addEventListener("focus", onResume);
     document.addEventListener("visibilitychange", onResume);
     return () => {
+      window.clearInterval(autoSyncTimer);
       window.clearInterval(refreshTimer);
       window.removeEventListener("online", onResume);
+      window.removeEventListener("focus", onResume);
       document.removeEventListener("visibilitychange", onResume);
       channel?.close();
     };
