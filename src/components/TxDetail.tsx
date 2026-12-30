@@ -3,6 +3,7 @@ import { Download, MessageCircle, Pencil, Printer, RotateCcw, Share2, Trash2 } f
 import { formatMoney, toMinor } from "../core/money.ts";
 import { orderProfitMinor, type ReturnSaleOptions } from "../core/ledger.ts";
 import { buildWhatsAppInvoiceUrl } from "../core/whatsapp.ts";
+import { ReminderSheet } from "./ReminderSheet.tsx";
 import {
   WALLETS,
   type BusinessProfile,
@@ -48,6 +49,7 @@ export function TxDetail({
   );
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showReminder, setShowReminder] = useState(false);
 
   const dueMinor = Math.max(0, tx.totalMinor - tx.paidMinor);
   const profit = orderProfitMinor(tx);
@@ -276,6 +278,16 @@ export function TxDetail({
               >
                 <MessageCircle size={14} />
                 Send to WhatsApp
+              </button>
+            )}
+            {tx.type === "Sale" && tx.status !== "Returned" && dueMinor > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setShowReminder(true)}
+              >
+                <MessageCircle size={14} />
+                Send reminder
               </button>
             )}
             {tx.type === "Order" && tx.status === "Unbilled" && (
@@ -532,6 +544,17 @@ export function TxDetail({
           </div>
           <small className="muted">Recoverable in Trash for 7 days</small>
         </div>
+      )}
+      {showReminder && tx.type === "Sale" && tx.status !== "Returned" && dueMinor > 0 && (
+        <ReminderSheet
+          customerName={tx.partyName || "Customer"}
+          phone={waPhone || tx.partyPhone}
+          dueMinor={dueMinor}
+          invoiceNumbers={[tx.number]}
+          businessName={profile.name}
+          currency={profile.currency}
+          onClose={() => setShowReminder(false)}
+        />
       )}
     </div>
   );
