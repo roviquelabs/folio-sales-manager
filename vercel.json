@@ -51,6 +51,18 @@
   ],
   "rewrites": [
     {
+      "source": "/api/auth-google-exchange",
+      "destination": "/api/auth-google?action=exchange"
+    },
+    {
+      "source": "/api/auth-google-refresh",
+      "destination": "/api/auth-google?action=refresh"
+    },
+    {
+      "source": "/api/auth-google-logout",
+      "destination": "/api/auth-google?action=logout"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/"
     }

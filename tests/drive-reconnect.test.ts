@@ -3,9 +3,7 @@ import { describe, it } from "node:test";
 // @ts-expect-error JS serverless module without .d.ts
 import { clearSessionCookieHeader, createSessionCookieHeader, decryptSecret, encryptSecret, readSessionCookieEmail, saveEncryptedRefreshToken, loadRefreshToken, deleteRefreshToken } from "../api/_googleAuth.js";
 // @ts-expect-error JS serverless module without .d.ts
-import refreshHandler from "../api/auth-google-refresh.js";
-// @ts-expect-error JS serverless module without .d.ts
-import logoutHandler from "../api/auth-google-logout.js";
+import { handleRefresh as refreshHandler, handleLogout as logoutHandler } from "../api/auth-google.js";
 import { restoreGoogleSessionSilently } from "../src/storage/drive.ts";
 
 function mockRes() {
