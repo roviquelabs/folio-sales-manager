@@ -374,8 +374,8 @@ export function evaluateSubscription(
   const trialEndMs = Date.parse(record.trialEndsAt);
   if (Number.isFinite(trialEndMs) && trialEndMs > now) {
     const diff = trialEndMs - now;
-    const daysLeft = Math.max(1, Math.ceil(diff / DAY_MS));
-    const hoursLeft = Math.max(1, Math.ceil(diff / (60 * 60 * 1000)));
+    const daysLeft = Math.min(7, Math.max(1, Math.ceil(diff / DAY_MS)));
+    const hoursLeft = Math.min(168, Math.max(1, Math.ceil(diff / (60 * 60 * 1000))));
     return {
       state: "active-trial",
       plan: "trial",

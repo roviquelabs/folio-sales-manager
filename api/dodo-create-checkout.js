@@ -88,10 +88,16 @@ export default async function handler(req, res) {
     });
     const data = await dodoRes.json().catch(() => ({}));
     if (!dodoRes.ok || !data?.checkout_url) {
+      const dodoErr =
+        dodoRes.status >= 400 && dodoRes.status < 500
+          ? String(data?.message || data?.error || "").trim()
+          : "";
       sendSafeError(
         res,
         502,
-        "Unable to start checkout right now. Please try again.",
+        dodoErr
+          ? `Checkout error: ${dodoErr.slice(0, 140)}`
+          : "Unable to start checkout right now. Please try again.",
         data,
       );
       return;
