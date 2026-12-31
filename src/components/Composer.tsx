@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Copy, Minus, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { HierarchicalVariantPicker } from "./HierarchicalVariantPicker.tsx";
 import {
   estimateDataUrlKB,
@@ -356,6 +356,13 @@ export function Composer({
   >("Wholesaler");
   const [supplierPhone, setSupplierPhone] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
+  const [customerMode, setCustomerMode] = useState<"existing" | "new">(() =>
+    initialParty || (editTx && editTx.partyName && editTx.partyName !== "Walk-in")
+      ? "existing"
+      : book?.parties.some((p) => isCustomerKind(p.kind))
+        ? "existing"
+        : "new",
+  );
   const [customerName, setCustomerName] = useState(
     initialParty?.name ||
       (editTx && editTx.partyName && editTx.partyName !== "Walk-in"
@@ -2106,6 +2113,41 @@ export function Composer({
                   />
                 </label>
 
+                {!selectedCustomer && (
+                  <div
+                    className="customer-mode-toggle full"
+                    role="tablist"
+                    aria-label="Customer selection mode"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={customerMode === "existing"}
+                      className={`customer-mode-tab${customerMode === "existing" ? " active" : ""}`}
+                      onClick={() => {
+                        setCustomerMode("existing");
+                        setDupSalePrompt(null);
+                      }}
+                    >
+                      <Search size={14} aria-hidden="true" />
+                      <span>Existing Customer</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={customerMode === "new"}
+                      className={`customer-mode-tab${customerMode === "new" ? " active" : ""}`}
+                      onClick={() => {
+                        setCustomerMode("new");
+                        setDupSalePrompt(null);
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>New Customer</span>
+                    </button>
+                  </div>
+                )}
+
                 {selectedCustomer ? (
                   <div
                     className="surface between full"
@@ -2140,6 +2182,7 @@ export function Composer({
                       className="btn btn-sm btn-ghost"
                       onClick={() => {
                         setPartyId("");
+                        setCustomerMode("existing");
                         setDupSalePrompt(null);
                       }}
                     >
@@ -2148,66 +2191,86 @@ export function Composer({
                   </div>
                 ) : (
                   <>
-                    {book.parties.some((p) => isCustomerKind(p.kind)) && (
-                      <label className="field full">
-                        Find existing customer (name, phone, or ID)
-                        <input
-                          type="search"
-                          value={customerSearch}
-                          onChange={(e) => {
-                            setCustomerSearch(e.target.value);
-                            setDupSalePrompt(null);
-                          }}
-                          placeholder="Search Aarav, 9876543210, or CUST-AAR-01…"
-                        />
-                      </label>
-                    )}
-
-                    {!selectedCustomer && recentCustomers.length > 0 && (
-                      <div className="stack full" style={{ gap: 6 }}>
-                        <small className="muted" style={{ fontSize: 11.5 }}>
-                          Recent customers
-                        </small>
-                        <div className="strip" style={{ gap: 6 }}>
-                          {recentCustomers.map((rc) => (
-                            <button
-                              key={rc.id}
-                              type="button"
-                              className="btn btn-sm"
-                              style={{ minHeight: 44 }}
-                              onClick={() => selectCustomerAccount(rc)}
-                            >
-                              {rc.name}
-                            </button>
-                          ))}
+                    {customerMode === "existing" ? (
+                      <>
+                        <div className="item-search-row full">
+                          <input
+                            type="search"
+                            aria-label="Search customer"
+                            value={customerSearch}
+                            onChange={(e) => {
+                              setCustomerSearch(e.target.value);
+                              setDupSalePrompt(null);
+                            }}
+                            placeholder="Search customer (name, phone, or ID)…"
+                          />
+                          <button
+                            type="button"
+                            className="quick-add-prod-btn quick-add-with-label"
+                            aria-label="Add new customer"
+                            onClick={() => {
+                              if (customerSearch.trim()) {
+                                setCustomerName(customerSearch.trim());
+                              }
+                              setCustomerMode("new");
+                              setDupSalePrompt(null);
+                            }}
+                          >
+                            <Plus size={16} strokeWidth={2.4} />
+                            <span className="quick-add-btn-label">Add</span>
+                          </button>
                         </div>
+
+                        {recentCustomers.length > 0 && (
+                          <div className="stack full" style={{ gap: 6, minWidth: 0 }}>
+                            <small className="muted" style={{ fontSize: 11.5 }}>
+                              Recent customers
+                            </small>
+                            <div className="recent-chips-scroll" data-no-page-swipe="true">
+                              {recentCustomers.map((rc) => (
+                                <button
+                                  key={rc.id}
+                                  type="button"
+                                  className="btn btn-sm"
+                                  style={{ minHeight: 38, flex: "0 0 auto", whiteSpace: "nowrap" }}
+                                  onClick={() => selectCustomerAccount(rc)}
+                                >
+                                  {rc.name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="customer-new-grid full">
+                        <label className="field">
+                          Customer name
+                          <input
+                            required={!selectedCustomer}
+                            value={customerName}
+                            onChange={(e) => {
+                              setCustomerName(e.target.value);
+                              setDupSalePrompt(null);
+                            }}
+                            placeholder="Enter customer name"
+                            autoFocus
+                          />
+                        </label>
+                        <label className="field">
+                          Customer phone (optional)
+                          <input
+                            type="tel"
+                            value={customerPhone}
+                            onChange={(e) => {
+                              setCustomerPhone(e.target.value);
+                              setDupSalePrompt(null);
+                            }}
+                            placeholder="WhatsApp number (e.g. 9876543210)"
+                          />
+                        </label>
                       </div>
                     )}
-
-                    <label className="field">
-                      Customer name
-                      <input
-                        required={!selectedCustomer}
-                        value={customerName}
-                        onChange={(e) => {
-                          setCustomerName(e.target.value);
-                          setDupSalePrompt(null);
-                        }}
-                        placeholder="Enter customer name"
-                      />
-                    </label>
-                    <label className="field">
-                      Customer phone (optional)
-                      <input
-                        type="tel"
-                        value={customerPhone}
-                        onChange={(e) => {
-                          setCustomerPhone(e.target.value);
-                          setDupSalePrompt(null);
-                        }}
-                        placeholder="WhatsApp number (e.g. 9876543210)"
-                      />
-                    </label>
 
                     {matchedCustomers.length > 0 && !dupSalePrompt && (
                       <div
@@ -2590,7 +2653,7 @@ export function Composer({
               {mode !== "Purchase" && (
                 <button
                   type="button"
-                  className="quick-add-prod-btn"
+                  className="quick-add-prod-btn quick-add-with-label"
                   aria-label="Add new product"
                   title="Add new product"
                   onClick={() => {
@@ -2603,7 +2666,8 @@ export function Composer({
                     setQuickProdOpen(true);
                   }}
                 >
-                  <Plus size={18} strokeWidth={2.4} />
+                  <Plus size={16} strokeWidth={2.4} />
+                  <span className="quick-add-btn-label">Add product</span>
                 </button>
               )}
             </div>

@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   Building2,
   ChevronRight,
+  ChevronUp,
   Home,
   Info,
   LayoutGrid,
@@ -20,6 +21,7 @@ import {
   LogOut,
   Moon,
   Package,
+  Plus,
   Search,
   Settings,
   Shield,
@@ -28,6 +30,7 @@ import {
   Sun,
   Trash2,
   Wallet as WalletIcon,
+  X,
 } from "lucide-react";
 import {
   activeTrashItems,
@@ -299,6 +302,7 @@ export function App() {
   );
   const [checklistShowWhenComplete, setChecklistShowWhenComplete] = useState(false);
   const [navHistory, setNavHistory] = useState<NavRoute[]>([]);
+  const [fabOpen, setFabOpen] = useState(false);
   const swipeStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const [activeId, setActiveId] = useState(
     () => localStorage.getItem("ledgerlyBookId") || "",
@@ -2418,6 +2422,106 @@ export function App() {
         </main>
       </div>
 
+      {!composer && !selectedTx && !showTrash && !showPlans && !showAdmin && (
+        <>
+          {fabOpen && (
+            <div
+              className="fab-scrim"
+              aria-hidden="true"
+              onClick={() => setFabOpen(false)}
+            />
+          )}
+          <div className="fab-cluster" aria-label="Quick actions">
+            {fabOpen && (
+              <div className="fab-dial-menu" role="menu" aria-label="Create new record">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="fab-dial-item"
+                  onClick={() => {
+                    setFabOpen(false);
+                    openComposer("Sale");
+                  }}
+                >
+                  <ShoppingBag size={15} />
+                  <span>New sale</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="fab-dial-item"
+                  onClick={() => {
+                    setFabOpen(false);
+                    openComposer("Order");
+                  }}
+                >
+                  <Sparkles size={15} />
+                  <span>New order</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="fab-dial-item"
+                  onClick={() => {
+                    setFabOpen(false);
+                    openComposer("Purchase");
+                  }}
+                >
+                  <Building2 size={15} />
+                  <span>New purchase</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="fab-dial-item"
+                  onClick={() => {
+                    setFabOpen(false);
+                    openComposer("Product");
+                  }}
+                >
+                  <Package size={15} />
+                  <span>Add product</span>
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              className="fab-dial-toggle"
+              aria-label={fabOpen ? "Close quick actions" : "More quick actions"}
+              aria-expanded={fabOpen}
+              onClick={() => setFabOpen((v) => !v)}
+            >
+              {fabOpen ? <X size={16} /> : <ChevronUp size={16} />}
+            </button>
+            <button
+              type="button"
+              className="fab-primary"
+              aria-label={
+                tab === "Purchases"
+                  ? "New purchase"
+                  : tab === "Stock"
+                    ? "Add product"
+                    : "New sale"
+              }
+              title={
+                tab === "Purchases"
+                  ? "New purchase"
+                  : tab === "Stock"
+                    ? "Add product"
+                    : "New sale"
+              }
+              onClick={() => {
+                setFabOpen(false);
+                if (tab === "Purchases") openComposer("Purchase");
+                else if (tab === "Stock") openComposer("Product");
+                else openComposer("Sale");
+              }}
+            >
+              <Plus size={24} strokeWidth={2.4} />
+            </button>
+          </div>
+        </>
+      )}
 
       <nav className="mobile-dock" aria-label="Mobile navigation">
         {MOBILE_PRIMARY_TABS.map((t) => (
