@@ -2620,7 +2620,8 @@ html.dark .brand-wordmark .logo-light {
     transform: translateY(-1px) scale(1.08);
   }
   .toast {
-    bottom: 88px;
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
     max-width: calc(100vw - 28px);
     text-align: center;
   }
@@ -3137,8 +3138,95 @@ html.dark .brand-wordmark .logo-light {
 
 @media (max-width: 900px) {
   .toast-stack {
-    bottom: calc(84px + env(safe-area-inset-bottom));
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
+    flex-direction: column;
   }
+}
+
+/* Minimum 44px touch hit area without visually enlarging compact buttons */
+.hit-44,
+.overflow-menu > summary {
+  position: relative;
+}
+.hit-44::after,
+.overflow-menu > summary::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Clean overflow menu (⋯) for secondary row actions */
+.overflow-menu {
+  position: relative;
+  display: inline-block;
+}
+.overflow-menu > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.overflow-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.overflow-menu[open] > summary,
+.overflow-menu > summary:hover {
+  background: var(--subtle);
+  color: var(--ink);
+}
+.overflow-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 152px;
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  padding: 4px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.overflow-menu-panel button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: left;
+  min-height: 38px;
+}
+.overflow-menu-panel button:hover {
+  background: var(--subtle);
+}
+
+/* Sticky composer footer respecting mobile safe areas */
+.composer-sticky-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0 calc(6px + env(safe-area-inset-bottom));
+  margin-top: 8px;
+  background: var(--card);
+  border-top: 1px solid var(--line);
 }
 
 @media (prefers-reduced-motion: reduce) {

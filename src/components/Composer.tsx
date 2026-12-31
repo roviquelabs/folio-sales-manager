@@ -3136,10 +3136,8 @@ export function Composer({
       )}
 
       <div
-        className="between"
+        className="composer-sticky-footer"
         style={{
-          paddingTop: 12,
-          borderTop: "1px solid var(--line)",
           flexWrap: "wrap",
           gap: 10,
         }}

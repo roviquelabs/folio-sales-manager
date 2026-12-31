@@ -15,6 +15,7 @@ import {
   LogOut,
   Mail,
   MessageCircle,
+  MoreHorizontal,
   Package,
   Pencil,
   Phone,
@@ -1838,114 +1839,105 @@ export const StockPage = memo(function StockPage({
                       className="row-item"
                       style={{
                         cursor: "default",
-                        flexWrap: "wrap",
                         paddingLeft: isChild ? 28 : undefined,
                         background: isChild ? "var(--bg)" : undefined,
                         borderRadius: isChild ? 10 : undefined,
+                        gap: 10,
                       }}
                     >
-                      <span className="row-icon" style={isChild ? { width: 28, height: 28 } : undefined}>
-                        <Package size={isChild ? 14 : 16} />
-                      </span>
-                      <span
+                      <button
+                        type="button"
+                        onClick={() => onEditProduct(p)}
                         style={{
-                          flex: "1 1 180px",
+                          flex: 1,
                           minWidth: 0,
                           display: "flex",
                           flexDirection: "column",
-                          gap: 3,
+                          gap: 4,
+                          border: 0,
+                          background: "transparent",
+                          padding: 0,
+                          textAlign: "left",
+                          cursor: "pointer",
                         }}
                       >
-                        <strong style={{ fontSize: isChild ? 14 : 15 }}>
-                          {isChild ? p.variant || productDisplayName(p) : productDisplayName(p)}
-                        </strong>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                          {!isChild && (
-                            <span className="badge" style={{ fontSize: 12 }}>
-                              {p.category.toLowerCase().includes("raw") ? "Raw material" : "Item"}
+                        <div className="between" style={{ gap: 8, width: "100%" }}>
+                          <strong
+                            style={{
+                              fontSize: isChild ? 14 : 15,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {isChild ? p.variant || productDisplayName(p) : productDisplayName(p)}
+                          </strong>
+                          <strong style={{ fontSize: 13.5, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+                            {formatMoney(p.priceMinor, ccy)}
+                          </strong>
+                        </div>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                          {p.trackStock === false ? (
+                            <span className="badge" style={{ fontSize: 11 }}>Untracked</span>
+                          ) : (
+                            <span
+                              className={`badge ${p.stock <= 0 ? "bad" : p.stock <= p.minStock ? "warn" : "good"}`}
+                              style={{ fontSize: 11 }}
+                            >
+                              {p.stock <= 0 ? "Out" : `${p.stock} ${p.unit}`}
                             </span>
                           )}
-                          <small className="muted" style={{ fontSize: isChild ? 12.5 : 14 }}>
-                            {!isChild ? p.category : ""}
-                            {p.sku ? `${!isChild ? " · " : ""}${p.sku}` : ""}
-                            {!staffMode && ` · Cost ${formatMoney(p.costMinor, ccy)}`}
-                          </small>
+                          {p.sku && (
+                            <small className="muted" style={{ fontSize: 12 }}>
+                              {p.sku}
+                            </small>
+                          )}
                         </div>
-                      </span>
-                      <span
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "flex-end",
-                          gap: 3,
-                        }}
-                      >
-                        <strong style={{ fontSize: 13.5 }}>
-                          {formatMoney(p.priceMinor, ccy)}
-                        </strong>
-                        {p.trackStock === false ? (
-                          <span className="badge">Untracked</span>
-                        ) : (
-                          <span
-                            className={`badge ${p.stock <= 0 ? "bad" : p.stock <= p.minStock ? "warn" : "good"}`}
-                          >
-                            {p.stock <= 0 ? "Out" : `${p.stock} ${p.unit}`}
-                          </span>
-                        )}
-                      </span>
-                      <div className="catalog-actions">
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          title="Record a purchase for this item"
-                          onClick={() => onOpenComposer("Purchase")}
-                        >
-                          <Plus size={14} />
-                          Add purchase
-                        </button>
-                        <div className="catalog-actions-icons">
-                          <button
-                            type="button"
-                            className="btn btn-icon btn-ghost"
-                            aria-label={`Edit ${productDisplayName(p)}`}
-                            title="Edit product"
-                            onClick={() => onEditProduct(p)}
-                          >
-                            <Pencil size={15} />
+                      </button>
+                      <details className="overflow-menu" style={{ flexShrink: 0 }}>
+                        <summary aria-label={`Actions for ${productDisplayName(p)}`} title="More actions">
+                          <MoreHorizontal size={16} aria-hidden="true" />
+                        </summary>
+                        <div className="overflow-menu-panel">
+                          <button type="button" onClick={() => onEditProduct(p)}>
+                            <Pencil size={14} aria-hidden="true" />
+                            Edit
                           </button>
-                          {!staffMode && (confirmId === p.id ? (
-                            <div className="strip">
+                          <button type="button" onClick={() => onOpenComposer("Purchase")}>
+                            <Plus size={14} aria-hidden="true" />
+                            Add purchase
+                          </button>
+                          {!staffMode && (
+                            confirmId === p.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  style={{ color: "var(--red)", fontWeight: 600 }}
+                                  onClick={async () => {
+                                    await onDeleteProduct(p.id);
+                                    setConfirmId("");
+                                  }}
+                                >
+                                  <Trash2 size={14} aria-hidden="true" />
+                                  Confirm remove
+                                </button>
+                                <button type="button" onClick={() => setConfirmId("")}>
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
                               <button
                                 type="button"
-                                className="btn btn-sm btn-danger"
-                                onClick={async () => {
-                                  await onDeleteProduct(p.id);
-                                  setConfirmId("");
-                                }}
+                                style={{ color: "var(--red)" }}
+                                onClick={() => setConfirmId(p.id)}
                               >
+                                <Trash2 size={14} aria-hidden="true" />
                                 Remove
                               </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-ghost"
-                                onClick={() => setConfirmId("")}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-icon btn-ghost"
-                              aria-label={`Remove ${productDisplayName(p)}`}
-                              title="Remove product"
-                              onClick={() => setConfirmId(p.id)}
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          ))}
+                            )
+                          )}
                         </div>
-                      </div>
+                      </details>
                     </div>
                   </SwipeToDelete>
                 );
