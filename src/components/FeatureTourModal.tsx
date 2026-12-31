@@ -56,7 +56,7 @@ const WALKTHROUGH_STEPS = [
     eyebrow: "Step 5 · Cloud Sync & Security",
     title: "Google Drive backup & PIN lock",
     desc: "Connect Google in Settings to sync compact .lgz backups to your 'Folio Sales Manager Backup' Drive folder, and enable a 4/6-digit PIN lock.",
-    tip: "Includes a full 7-day free trial. Upgrade anytime to 1 Month (₹199) or 1 Year (₹1,499).",
+    tip: "Includes a full 7-day free trial. Upgrade anytime to Monthly (₹249) or Yearly (₹1,999).",
   },
 ];
 

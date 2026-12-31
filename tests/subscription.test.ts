@@ -4,12 +4,10 @@ import {
   DAY_MS,
   TRIAL_DAYS,
   evaluateSubscription,
-  getCashfreeCheckoutInfo,
   issueActivationCode,
   loadOrStartSubscription,
   syncAccountEntitlement,
   verifyAndActivateCode,
-  verifyCashfreeOrderReturn,
 } from "../src/core/subscription.ts";
 
 function installMockStorage() {
@@ -126,151 +124,28 @@ test("ECDSA P-256 activation codes unlock 1-Month and 1-Year plans and reject ta
   assert.equal(s1y.daysLeft, 395);
 });
 
-test("Cashfree checkout URL builder and optional return verification endpoint work cleanly", async () => {
+test("Shared api/_license.js signLicenseCode issues verifiable ECDSA P-256 codes and rejects missing key", async () => {
   installMockStorage();
-  const cf1m = getCashfreeCheckoutInfo("1m", {
-    email: "owner@example.com",
-    businessName: "Odour Elixirs",
-    url1mOverride: "https://payments.cashfree.com/links/folio1m",
-  });
-  assert.equal(cf1m.configured, true);
-  assert.equal(cf1m.plan.priceInr, 249);
-  assert.ok(cf1m.url.startsWith("https://payments.cashfree.com/links/folio1m?"));
-  assert.ok(cf1m.url.includes("plan=1m"));
-
-  const cf1yFallback = getCashfreeCheckoutInfo("1y", {
-    email: "owner@example.com",
-    url1yOverride: "",
-  });
-  assert.equal(cf1yFallback.configured, false);
-  assert.equal(cf1yFallback.plan.priceInr, 1999);
-  assert.ok(cf1yFallback.url.startsWith("mailto:roviquelabs@gmail.com"));
-
-  // Mock server verification returning invalid code should reject cleanly, or unconfigured returns null
-  const sub = loadOrStartSubscription("owner@example.com");
-  const unconfigured = await verifyCashfreeOrderReturn({
-    orderId: "cf_order_1",
-    plan: "1m",
-    record: sub,
-    verifyUrlOverride: "",
-  });
-  assert.equal(unconfigured, null);
-});
-
-test("Cashfree serverless create-order and verify APIs enforce server pricing and auto-issue licenses", async () => {
-  installMockStorage();
-  const kp = await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
-    ["sign", "verify"],
-  );
-  const privJwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
-  const pubJwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
-
-  process.env.CASHFREE_APP_ID = "TEST_APP_ID";
-  process.env.CASHFREE_SECRET_KEY = "cfsk_ma_test_secret";
-  process.env.CASHFREE_ENV = "sandbox";
-  process.env.FOLIO_LICENSE_PRIVATE_JWK = JSON.stringify(privJwk);
-
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
-    const u = String(url);
-    if (u.endsWith("/pg/orders") && init?.method === "POST") {
-      const sent = JSON.parse(String(init.body));
-      assert.equal(sent.order_amount, 1499);
-      assert.equal(sent.order_currency, "INR");
-      return new Response(
-        JSON.stringify({
-          order_id: sent.order_id,
-          payment_session_id: "session_test_1y_xyz",
-        }),
-        { status: 200 },
-      );
-    }
-    return new Response(
-      JSON.stringify({
-        order_id: "folio_1y_123",
-        order_status: "PAID",
-        order_amount: 1499,
-        customer_details: { customer_email: "saas@business.com" },
-      }),
-      { status: 200 },
-    );
-  }) as unknown as typeof fetch;
-
+  // @ts-expect-error plain JS server module
+  const { signLicenseCode } = await import("../api/_license.js");
+  const prev = process.env.FOLIO_LICENSE_PRIVATE_JWK;
   try {
-    type ApiHandler = (
-      req: Record<string, unknown>,
-      res: Record<string, unknown>,
-    ) => Promise<void>;
-    const createMod = (await import(
-      "../api/cashfree-create-order.js" as string
-    )) as { default: ApiHandler };
-    const verifyMod = (await import(
-      "../api/cashfree-verify.js" as string
-    )) as { default: ApiHandler };
-
-    const createOut: { status?: number; json?: Record<string, unknown> } = {};
-    await createMod.default(
-      {
-        method: "POST",
-        headers: { host: "folio.vercel.app" },
-        body: {
-          plan: "1y",
-          email: "saas@business.com",
-          phone: "+91 9876543210",
-          returnOrigin: "https://folio.vercel.app",
-        },
-      },
-      {
-        status: (code: number) => ({
-          json: (payload: Record<string, unknown>) => {
-            createOut.status = code;
-            createOut.json = payload;
-          },
-        }),
-      },
-    );
-    assert.equal(createOut.status, 200);
-    assert.equal(createOut.json?.paymentSessionId, "session_test_1y_xyz");
-    assert.equal(createOut.json?.mode, "sandbox");
-    assert.equal(createOut.json?.amount, 1499);
-
-    const verifyOut: { status?: number; json?: Record<string, unknown> } = {};
-    await verifyMod.default(
-      {
-        method: "GET",
-        query: { order_id: "folio_1y_123", plan: "1y", email: "saas@business.com" },
-      },
-      {
-        status: (code: number) => ({
-          json: (payload: Record<string, unknown>) => {
-            verifyOut.status = code;
-            verifyOut.json = payload;
-          },
-        }),
-      },
-    );
-    assert.equal(verifyOut.status, 200);
-    assert.equal(verifyOut.json?.paid, true);
-    const issuedCode = String(verifyOut.json?.licenseCode || "");
-    assert.ok(issuedCode.startsWith("FOLIO.1Y."));
-
-    const sub = loadOrStartSubscription("saas@business.com");
-    const activated = await verifyAndActivateCode({
-      code: issuedCode,
-      record: sub,
-      email: "saas@business.com",
-      publicKeyJwk: pubJwk,
-    });
+    delete process.env.FOLIO_LICENSE_PRIVATE_JWK;
+    await assert.rejects(() => signLicenseCode({ plan: "1m", email: "user@example.com" }));
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const privJwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+    const pubJwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
+    process.env.FOLIO_LICENSE_PRIVATE_JWK = JSON.stringify(privJwk);
+    const code = await signLicenseCode({ plan: "1y", email: "buyer@example.com" });
+    assert.match(code, /^FOLIO\.1Y\./);
+    const sub = loadOrStartSubscription("buyer@example.com");
+    const activated = await verifyAndActivateCode({ code, record: sub, email: "buyer@example.com", publicKeyJwk: pubJwk });
     assert.equal(evaluateSubscription(activated).state, "active-paid");
     assert.equal(evaluateSubscription(activated).plan, "1y");
+    await assert.rejects(() => verifyAndActivateCode({ code, record: sub, email: "other@example.com", publicKeyJwk: pubJwk }));
   } finally {
-    globalThis.fetch = origFetch;
-    delete process.env.CASHFREE_APP_ID;
-    delete process.env.CASHFREE_SECRET_KEY;
-    delete process.env.CASHFREE_ENV;
-    delete process.env.FOLIO_LICENSE_PRIVATE_JWK;
+    if (prev === undefined) delete process.env.FOLIO_LICENSE_PRIVATE_JWK;
+    else process.env.FOLIO_LICENSE_PRIVATE_JWK = prev;
   }
 });
 

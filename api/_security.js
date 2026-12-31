@@ -71,7 +71,7 @@ export function isOriginAllowed(origin, req) {
 }
 
 /**
- * Strict CORS middleware for non-Cashfree API routes.
+ * Strict CORS middleware for API routes.
  * Never falls back to "*" when an Origin header is present.
  * Returns true if the response has already been ended (OPTIONS or rejected origin).
  */

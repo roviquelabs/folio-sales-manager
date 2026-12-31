@@ -33,6 +33,12 @@ export type BusinessProfile = {
   address?: string;
   instagram?: string;
   paymentDetails?: string;
+  /** Optional customer invoice UPI payment details (separate from Dodo billing). */
+  upiId?: string;
+  upiPayeeName?: string;
+  upiQrEnabled?: boolean;
+  showUpiId?: boolean;
+  paymentInstructions?: string;
   logoDataUrl?: string;
   signatureDataUrl?: string;
   updatedAt: string;
@@ -273,6 +279,78 @@ export type DailyClosing = {
   createdAt: string;
 };
 
+export type AccountTransfer = {
+  id: string;
+  reference: string;
+  date: string;
+  fromAccount: Wallet;
+  toAccount: Wallet;
+  amountMinor: number;
+  note?: string;
+  cancelled?: boolean;
+  cancelledAt?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PurchaseOrderStatus =
+  | "Draft"
+  | "Ordered"
+  | "Partial"
+  | "Received"
+  | "Cancelled";
+
+export type PurchaseOrderLine = {
+  id: string;
+  productId: string;
+  productName: string;
+  variant?: string;
+  sku?: string;
+  orderedQty: number;
+  receivedQty: number;
+  returnedQty: number;
+  unitCostMinor: number;
+};
+
+export type PurchaseOrderDelivery = {
+  id: string;
+  date: string;
+  reference: string;
+  items: { lineId: string; productId: string; qty: number }[];
+  note?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+};
+
+export type PurchaseOrderReturn = {
+  id: string;
+  date: string;
+  reference: string;
+  items: { lineId: string; productId: string; qty: number; unitCostMinor: number }[];
+  refundMinor: number;
+  account?: Wallet;
+  note?: string;
+  createdAt: string;
+};
+
+export type PurchaseOrder = {
+  id: string;
+  number: string;
+  date: string;
+  expectedDate?: string;
+  supplierId?: string;
+  supplierName: string;
+  status: PurchaseOrderStatus;
+  lines: PurchaseOrderLine[];
+  deliveries: PurchaseOrderDelivery[];
+  returns: PurchaseOrderReturn[];
+  paidMinor: number;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type LegacySyncCursor = {
   fileId: string;
   rev: number;
@@ -294,6 +372,8 @@ export type LedgerBook = {
   parties: Party[];
   transactions: Transaction[];
   stockAdjustments?: StockAdjustment[];
+  transfers?: AccountTransfer[];
+  purchaseOrders?: PurchaseOrder[];
   trash?: TrashEntry[];
   tombstones?: SyncTombstone[];
   syncConflicts?: SyncConflict[];

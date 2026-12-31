@@ -1799,6 +1799,7 @@ export function App() {
                   book={book}
                   summary={summary}
                   staffMode={staffMode}
+                  hasDriveSession={Boolean(session)}
                   onOpenComposer={openComposer}
                   onSelectTx={setSelectedTx}
                   onNavigate={switchTab}
@@ -1873,6 +1874,8 @@ export function App() {
                       settleSupplierAccount(book, key, amountMinor, account, note),
                     );
                   }}
+                  onSaveBook={commitBook}
+                  staffMode={staffMode}
                 />
               ) : tab === "Stock" ? (
                 <StockPage
@@ -1901,6 +1904,7 @@ export function App() {
                     await commitBook(deleteProduct(book, productId));
                     setToast("Moved product to Trash (7 days)");
                   }}
+                  onSaveBook={commitBook}
                 />
               ) : tab === "Money" ? (
                 <MoneyPage
@@ -1925,6 +1929,7 @@ export function App() {
                     setToast("Moved to Trash (recoverable for 7 days)");
                   }}
                   onSelectTx={setSelectedTx}
+                  onSaveBook={commitBook}
                   staffMode={staffMode}
                   onSaveClosing={async (closing) => {
                     await commitBook({

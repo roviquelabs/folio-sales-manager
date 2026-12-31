@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { SegmentedControl } from "../components/UI.tsx";
+import { HelpCentre } from "../components/HelpCentre.tsx";
 import {
   APP_NAME,
   APP_VERSION,
@@ -731,6 +732,8 @@ export function SupportPage({
           </div>
         )}
       </section>
+
+      <HelpCentre />
     </div>
   );
 }

@@ -1,5 +1,3 @@
-import { APP_NAME, COMPANY_EMAIL } from "./appMeta.ts";
-
 export const TRIAL_DAYS = 7;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -114,14 +112,6 @@ export function resolveApiUrl(pathOrUrl: string): string {
   return pathOrUrl;
 }
 
-const CASHFREE_1M_URL = env.VITE_CASHFREE_1M_URL || "";
-const CASHFREE_1Y_URL = env.VITE_CASHFREE_1Y_URL || "";
-const CASHFREE_VERIFY_URL = resolveApiUrl(
-  env.VITE_CASHFREE_VERIFY_URL || "/api/cashfree-verify",
-);
-export const CASHFREE_CREATE_ORDER_URL = resolveApiUrl(
-  env.VITE_CASHFREE_CREATE_ORDER_URL || "/api/cashfree-create-order",
-);
 export const DODO_CREATE_CHECKOUT_URL = resolveApiUrl(
   env.VITE_DODO_CREATE_CHECKOUT_URL || "/api/dodo-create-checkout",
 );
@@ -171,43 +161,6 @@ export function clearPendingDodoOrder(): void {
   const store = getStorage();
   if (!store) return;
   store.removeItem(PENDING_DODO_ORDER_KEY);
-}
-
-const PENDING_CF_ORDER_KEY = "folioPendingCfOrder";
-
-export type PendingCashfreeOrder = {
-  orderId: string;
-  plan: PaidPlanId;
-  email?: string;
-  createdAt: string;
-};
-
-export function savePendingCashfreeOrder(order: PendingCashfreeOrder): void {
-  const store = getStorage();
-  if (!store) return;
-  store.setItem(PENDING_CF_ORDER_KEY, JSON.stringify(order));
-}
-
-export function loadPendingCashfreeOrder(): PendingCashfreeOrder | null {
-  const store = getStorage();
-  if (!store) return null;
-  const raw = store.getItem(PENDING_CF_ORDER_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as PendingCashfreeOrder;
-    if (parsed.orderId && (parsed.plan === "1m" || parsed.plan === "1y")) {
-      return parsed;
-    }
-  } catch {
-    // ignore malformed pending record
-  }
-  return null;
-}
-
-export function clearPendingCashfreeOrder(): void {
-  const store = getStorage();
-  if (!store) return;
-  store.removeItem(PENDING_CF_ORDER_KEY);
 }
 
 function getPublicKeyJwk(override?: JsonWebKey): JsonWebKey {
@@ -559,59 +512,6 @@ export async function verifyAndActivateCode(options: {
   return updated;
 }
 
-export function getCashfreeCheckoutInfo(
-  plan: PaidPlanId,
-  options?: {
-    email?: string;
-    businessName?: string;
-    url1mOverride?: string;
-    url1yOverride?: string;
-  },
-): {
-  configured: boolean;
-  url: string;
-  plan: PlanInfo;
-} {
-  const info = SUBSCRIPTION_PLANS[plan];
-  const rawBase =
-    plan === "1m"
-      ? (options?.url1mOverride ?? CASHFREE_1M_URL)
-      : (options?.url1yOverride ?? CASHFREE_1Y_URL);
-  const base = rawBase.trim();
-
-  if (base) {
-    const sep = base.includes("?") ? "&" : "?";
-    const params = new URLSearchParams({ plan });
-    if (options?.email) params.set("email", options.email);
-    if (options?.businessName) params.set("business", options.businessName);
-    return {
-      configured: true,
-      url: `${base}${sep}${params.toString()}`,
-      plan: info,
-    };
-  }
-
-  const subject = encodeURIComponent(
-    `${APP_NAME} · ${info.label} Cashfree Subscription (₹${info.priceInr})`,
-  );
-  const body = encodeURIComponent(
-    [
-      `Hi Rovique Labs,`,
-      ``,
-      `Please send me the Cashfree payment link and Activation Code for:`,
-      `- Plan: ${info.label} (₹${info.priceInr})`,
-      `- Business: ${options?.businessName || "My Business"}`,
-      `- Account Email: ${options?.email || "Local / Offline"}`,
-    ].join("\n"),
-  );
-
-  return {
-    configured: false,
-    url: `mailto:${COMPANY_EMAIL}?subject=${subject}&body=${body}`,
-    plan: info,
-  };
-}
-
 export async function verifyDodoPaymentReturn(options: {
   paymentId: string;
   plan: PaidPlanId;
@@ -680,48 +580,6 @@ export async function verifyDodoPaymentReturn(options: {
   };
   saveSubscriptionRecord(withRef);
   clearPendingDodoOrder();
-  return withRef;
-}
-
-export async function verifyCashfreeOrderReturn(options: {
-  orderId: string;
-  plan: PaidPlanId;
-  record: SubscriptionRecord;
-  email?: string;
-  verifyUrlOverride?: string;
-  fetchImpl?: typeof fetch;
-}): Promise<SubscriptionRecord | null> {
-  const endpoint = (options.verifyUrlOverride ?? CASHFREE_VERIFY_URL).trim();
-  if (!endpoint || !options.orderId) return null;
-  const fetcher = options.fetchImpl || globalThis.fetch;
-  if (!fetcher) return null;
-
-  const sep = endpoint.includes("?") ? "&" : "?";
-  const url = `${endpoint}${sep}${new URLSearchParams({
-    order_id: options.orderId,
-    plan: options.plan,
-    ...(options.email ? { email: options.email } : {}),
-  }).toString()}`;
-
-  const res = await fetcher(url, { cache: "no-store" });
-  if (!res.ok) return null;
-  const data = (await res.json()) as {
-    paid?: boolean;
-    licenseCode?: string;
-  };
-  if (!data.paid || !data.licenseCode) return null;
-
-  const activated = await verifyAndActivateCode({
-    code: data.licenseCode,
-    record: options.record,
-    email: options.email,
-  });
-  const withRef: SubscriptionRecord = {
-    ...activated,
-    paymentRef: options.orderId,
-  };
-  saveSubscriptionRecord(withRef);
-  clearPendingCashfreeOrder();
   return withRef;
 }
 

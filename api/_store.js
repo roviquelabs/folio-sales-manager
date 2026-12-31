@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { signLicenseCode } from "./_cashfree.js";
+import { signLicenseCode } from "./_license.js";
 
 const LEGACY_USERS_KEY = "folio:saas:users:v1";
 const USER_INDEX_KEY = "folio:saas:user_index";

@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import { fromMinor } from "./money.ts";
+import { generateUpiQrDataUrl, getInvoiceUpiUri } from "./upi.ts";
 import type { BusinessProfile, Party, Transaction } from "./types.ts";
 
 function formatDisplayDate(isoDate: string): string {
@@ -383,12 +384,42 @@ export async function buildInvoicePDF(
   const payText = [
     `${tx.account} · ${tx.status}`,
     profile.paymentDetails,
+    profile.paymentInstructions,
     tx.note,
   ]
     .filter(Boolean)
     .join(" · ");
-  const payLines = doc.splitTextToSize(payText, 320) as string[];
+  const payLines = doc.splitTextToSize(payText, 240) as string[];
   doc.text(payLines.slice(0, 2), left, footerTop + 37);
+
+  // Dynamic UPI Payment QR for unpaid / partially paid invoices (omitted when fully paid)
+  const upiUri = getInvoiceUpiUri(profile, tx);
+  if (upiUri) {
+    try {
+      const qrDataUrl = await generateUpiQrDataUrl(upiUri);
+      const qrSize = 72;
+      const qrX = 330;
+      const qrY = footerTop + 14;
+      doc.addImage(qrDataUrl, "PNG", qrX, qrY, qrSize, qrSize);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(29, 29, 31);
+      doc.text("SCAN TO PAY (UPI)", qrX + qrSize / 2, qrY + qrSize + 9, { align: "center" });
+      if (profile.showUpiId !== false && profile.upiId) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(92, 92, 96);
+        doc.text(profile.upiId.trim(), qrX + qrSize / 2, qrY + qrSize + 18, { align: "center" });
+      }
+    } catch {
+      // Ignore QR render errors without failing invoice PDF generation
+    }
+  } else if (tx.type === "Sale" && tx.status !== "Returned" && tx.totalMinor - tx.paidMinor <= 0) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(40, 167, 69);
+    doc.text("PAID IN FULL", 366, footerTop + 42, { align: "center" });
+  }
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);

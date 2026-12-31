@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, MessageCircle, Pencil, Printer, RotateCcw, Share2, Trash2 } from "lucide-react";
 import { formatMoney, toMinor } from "../core/money.ts";
 import { orderProfitMinor, type ReturnSaleOptions } from "../core/ledger.ts";
 import { buildWhatsAppInvoiceUrl } from "../core/whatsapp.ts";
 import { ReminderSheet } from "./ReminderSheet.tsx";
+import { generateUpiQrDataUrl, getInvoiceUpiUri } from "../core/upi.ts";
 import {
   WALLETS,
   type BusinessProfile,
@@ -50,9 +51,29 @@ export function TxDetail({
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [showReminder, setShowReminder] = useState(false);
+  const [upiQrUrl, setUpiQrUrl] = useState("");
 
   const dueMinor = Math.max(0, tx.totalMinor - tx.paidMinor);
   const profit = orderProfitMinor(tx);
+  const upiUri = getInvoiceUpiUri(profile, tx);
+
+  useEffect(() => {
+    if (!upiUri) {
+      setUpiQrUrl("");
+      return;
+    }
+    let cancelled = false;
+    void generateUpiQrDataUrl(upiUri)
+      .then((url) => {
+        if (!cancelled) setUpiQrUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setUpiQrUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [upiUri]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -543,6 +564,56 @@ export function TxDetail({
             ))}
           </div>
           <small className="muted">Recoverable in Trash for 7 days</small>
+        </div>
+      )}
+      {upiQrUrl && dueMinor > 0 && (
+        <div
+          className="surface stack"
+          style={{
+            padding: "14px",
+            borderRadius: 14,
+            alignItems: "center",
+            textAlign: "center",
+            gap: 8,
+            border: "1px solid var(--line-strong)",
+          }}
+        >
+          <strong style={{ fontSize: 13.5 }}>Scan to pay via UPI</strong>
+          <img
+            src={upiQrUrl}
+            alt={`UPI QR for ${formatMoney(dueMinor, profile.currency)}`}
+            width={156}
+            height={156}
+            style={{ borderRadius: 10, background: "#fff", padding: 6 }}
+          />
+          <div className="stack" style={{ gap: 2 }}>
+            <strong style={{ fontSize: 15 }}>
+              {formatMoney(dueMinor, profile.currency)} due
+            </strong>
+            {profile.showUpiId !== false && profile.upiId && (
+              <small className="muted">{profile.upiId}</small>
+            )}
+            <small className="muted">
+              {profile.upiPayeeName?.trim() || profile.name}
+            </small>
+            {profile.paymentInstructions && (
+              <small className="muted" style={{ fontSize: 11.5 }}>
+                {profile.paymentInstructions}
+              </small>
+            )}
+          </div>
+          <small className="muted" style={{ fontSize: 11 }}>
+            Scanning does not auto-mark paid. Record payment below after verifying receipt.
+          </small>
+        </div>
+      )}
+      {tx.type === "Sale" && tx.status !== "Returned" && dueMinor <= 0 && (
+        <div
+          className="surface-subtle between"
+          style={{ padding: "10px 14px", borderRadius: 12 }}
+        >
+          <span className="badge good">PAID IN FULL</span>
+          <small className="muted">No payment due</small>
         </div>
       )}
       {showReminder && tx.type === "Sale" && tx.status !== "Returned" && dueMinor > 0 && (

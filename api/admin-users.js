@@ -1,4 +1,4 @@
-import { signLicenseCode } from "./_cashfree.js";
+import { signLicenseCode } from "./_license.js";
 import { applyStrictCors, checkRateLimit, sendSafeError } from "./_security.js";
 import {
   deleteUserRecord,

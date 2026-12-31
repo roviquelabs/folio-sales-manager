@@ -14,6 +14,7 @@ import {
   type VariantCombinationRow,
 } from "../core/variants.ts";
 import { preserveProductCostInStaffMode } from "../core/staffMode.ts";
+import { isValidUpiId } from "../core/upi.ts";
 import {
   computeCustomerLedgers,
   computeLines,
@@ -198,6 +199,11 @@ export function Composer({
     address?: string;
     instagram?: string;
     paymentDetails?: string;
+    upiId?: string;
+    upiPayeeName?: string;
+    upiQrEnabled?: boolean;
+    showUpiId?: boolean;
+    paymentInstructions?: string;
     logoDataUrl?: string;
     signatureDataUrl?: string;
   }) => Promise<void>;
@@ -245,6 +251,21 @@ export function Composer({
   );
   const [paymentDetails, setPaymentDetails] = useState(
     mode === "Profile" ? book?.profile.paymentDetails || "" : "",
+  );
+  const [upiId, setUpiId] = useState(
+    mode === "Profile" ? book?.profile.upiId || "" : "",
+  );
+  const [upiPayeeName, setUpiPayeeName] = useState(
+    mode === "Profile" ? book?.profile.upiPayeeName || "" : "",
+  );
+  const [upiQrEnabled, setUpiQrEnabled] = useState(
+    mode === "Profile" ? Boolean(book?.profile.upiQrEnabled) : false,
+  );
+  const [showUpiId, setShowUpiId] = useState(
+    mode === "Profile" ? book?.profile.showUpiId !== false : true,
+  );
+  const [paymentInstructions, setPaymentInstructions] = useState(
+    mode === "Profile" ? book?.profile.paymentInstructions || "" : "",
   );
   const [logoDataUrl, setLogoDataUrl] = useState(
     mode === "Profile" ? book?.profile.logoDataUrl || "" : "",
@@ -575,6 +596,11 @@ export function Composer({
           address: bizAddress.trim() || undefined,
           instagram: bizInstagram.trim() || undefined,
           paymentDetails: paymentDetails.trim() || undefined,
+          upiId: upiId.trim() || undefined,
+          upiPayeeName: upiPayeeName.trim() || undefined,
+          upiQrEnabled,
+          showUpiId,
+          paymentInstructions: paymentInstructions.trim() || undefined,
           logoDataUrl: logoDataUrl || undefined,
           signatureDataUrl: signatureDataUrl || undefined,
         });
@@ -942,9 +968,68 @@ export function Composer({
                 <input
                   value={paymentDetails}
                   onChange={(e) => setPaymentDetails(e.target.value)}
-                  placeholder="UPI ID, bank details, or payment terms"
+                  placeholder="Bank details or payment terms"
                 />
               </label>
+              <div
+                className="field full stack"
+                style={{
+                  gap: 10,
+                  padding: "12px 14px",
+                  borderRadius: 12,
+                  border: "1px solid var(--line-strong)",
+                  background: "var(--subtle)",
+                }}
+              >
+                <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
+                  <strong style={{ fontSize: 13.5 }}>UPI Invoice QR (Customer Payments)</strong>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={upiQrEnabled}
+                      onChange={(e) => setUpiQrEnabled(e.target.checked)}
+                    />
+                    Show QR on unpaid invoices
+                  </label>
+                </div>
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <label className="field">
+                    UPI ID
+                    <input
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      placeholder="name@bank"
+                    />
+                    {upiId.trim() && !isValidUpiId(upiId) && (
+                      <small style={{ color: "var(--red)" }}>Enter a valid UPI ID (e.g. name@bank)</small>
+                    )}
+                  </label>
+                  <label className="field">
+                    Payee name
+                    <input
+                      value={upiPayeeName}
+                      onChange={(e) => setUpiPayeeName(e.target.value)}
+                      placeholder={bizName || "Business name"}
+                    />
+                  </label>
+                </div>
+                <label className="field">
+                  Payment instructions (optional)
+                  <input
+                    value={paymentInstructions}
+                    onChange={(e) => setPaymentInstructions(e.target.value)}
+                    placeholder="Scan to pay exact balance due via any UPI app"
+                  />
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={showUpiId}
+                    onChange={(e) => setShowUpiId(e.target.checked)}
+                  />
+                  Show UPI ID below QR code on invoices
+                </label>
+              </div>
               <div className="field">
                 <span>Business logo (optional · PNG/JPEG)</span>
                 <input

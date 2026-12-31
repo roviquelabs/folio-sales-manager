@@ -24,6 +24,17 @@ import {
 } from "../core/types.ts";
 import { SegmentedControl } from "../components/UI.tsx";
 import { SwipeToDelete } from "../components/SwipeToDelete.tsx";
+import { PurchaseOrdersSection } from "../components/PurchaseOrdersSection.tsx";
+import { SortSelect } from "../components/SortViewControls.tsx";
+import {
+  compareDate,
+  compareNumber,
+  compareText,
+  loadSortPref,
+  saveSortPref,
+  stableSort,
+  type SortOptionId,
+} from "../core/preferences.ts";
 import type { ComposerMode } from "../components/Composer.tsx";
 
 const PAGE_SIZE = 50;
@@ -39,6 +50,8 @@ export const PurchasesPage = memo(function PurchasesPage({
   onEditParty,
   onDeleteParty,
   onSettleSupplier,
+  onSaveBook,
+  staffMode = false,
 }: {
   book: LedgerBook;
   rows: Transaction[];
@@ -55,9 +68,17 @@ export const PurchasesPage = memo(function PurchasesPage({
     account: Wallet,
     note?: string,
   ) => Promise<void>;
+  onSaveBook?: (next: LedgerBook) => Promise<void>;
+  staffMode?: boolean;
 }) {
   const ccy = book.profile.currency;
-  const [view, setView] = useState<"Accounts" | "All Bills">("Accounts");
+  const [view, setView] = useState<"Accounts" | "All Bills" | "Purchase Orders">("Accounts");
+  const [supplierSort, setSupplierSort] = useState<SortOptionId>(() =>
+    loadSortPref("suppliers.sort"),
+  );
+  const [purchaseSort, setPurchaseSort] = useState<SortOptionId>(() =>
+    loadSortPref("purchases.sort"),
+  );
   const [selectedKey, setSelectedKey] = useState<string>("");
   const [filter, setFilter] = useState("");
   const deferredFilter = useDeferredValue(filter);
@@ -97,21 +118,54 @@ export const PurchasesPage = memo(function PurchasesPage({
 
   const visibleLedgers = useMemo(() => {
     const q = deferredFilter.trim().toLowerCase();
-    if (!q) return ledgers;
-    return ledgers.filter((l) =>
-      `${l.name} ${l.kind} ${l.phone || ""}`.toLowerCase().includes(q),
-    );
-  }, [ledgers, deferredFilter]);
+    const list = !q
+      ? ledgers
+      : ledgers.filter((l) =>
+          `${l.name} ${l.kind} ${l.phone || ""}`.toLowerCase().includes(q),
+        );
+    return stableSort(list, (a, b) => {
+      switch (supplierSort) {
+        case "name_asc":
+          return compareText(a.name, b.name);
+        case "name_desc":
+          return compareText(b.name, a.name);
+        case "due_desc":
+          return compareNumber(a.balanceDueMinor, b.balanceDueMinor, true);
+        case "amount_desc":
+          return compareNumber(a.totalPurchasedMinor, b.totalPurchasedMinor, true);
+        case "oldest":
+          return compareDate(a.bills[a.bills.length - 1]?.date, b.bills[b.bills.length - 1]?.date, false);
+        case "updated":
+        case "newest":
+        default:
+          return compareDate(a.bills[0]?.date, b.bills[0]?.date, true);
+      }
+    });
+  }, [ledgers, deferredFilter, supplierSort]);
 
   const activeAccount: SupplierLedger | undefined = useMemo(
     () => ledgers.find((l) => l.key === selectedKey),
     [ledgers, selectedKey],
   );
 
-  const allBills = useMemo(
-    () => rows.filter((t) => t.type === "Purchase"),
-    [rows],
-  );
+  const allBills = useMemo(() => {
+    const list = rows.filter((t) => t.type === "Purchase");
+    return stableSort(list, (a, b) => {
+      switch (purchaseSort) {
+        case "oldest":
+          return compareDate(a.date, b.date, false) || compareDate(a.createdAt, b.createdAt, false);
+        case "amount_desc":
+          return compareNumber(a.totalMinor, b.totalMinor, true);
+        case "amount_asc":
+          return compareNumber(a.totalMinor, b.totalMinor, false);
+        case "updated":
+          return compareDate(a.updatedAt, b.updatedAt, true);
+        case "newest":
+        default:
+          return compareDate(a.date, b.date, true) || compareDate(a.createdAt, b.createdAt, true);
+      }
+    });
+  }, [rows, purchaseSort]);
 
   const activeParty = useMemo(
     () =>
@@ -538,9 +592,9 @@ export const PurchasesPage = memo(function PurchasesPage({
 
         <SegmentedControl
           label="Purchases view"
-          options={["Accounts", "All Bills"]}
+          options={onSaveBook ? ["Accounts", "All Bills", "Purchase Orders"] : ["Accounts", "All Bills"]}
           value={view}
-          onChange={(v) => setView(v as "Accounts" | "All Bills")}
+          onChange={(v) => setView(v as "Accounts" | "All Bills" | "Purchase Orders")}
         />
       </div>
 
@@ -586,14 +640,29 @@ export const PurchasesPage = memo(function PurchasesPage({
         </div>
       </div>
 
-      {view === "Accounts" ? (
+      {view === "Purchase Orders" && onSaveBook ? (
+        <PurchaseOrdersSection
+          book={book}
+          onSaveBook={onSaveBook}
+          staffMode={staffMode}
+        />
+      ) : view === "Accounts" ? (
         <section className="surface stack">
           <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
             <div className="strip">
               <h3 style={{ margin: 0, fontSize: 16 }}>Supplier accounts</h3>
               <span className="badge">{ledgers.length}</span>
             </div>
-            {ledgers.length > 0 && (
+            <div className="strip" style={{ gap: 8, flexWrap: "wrap" }}>
+              <SortSelect
+                sortKey="suppliers.sort"
+                value={supplierSort}
+                onChange={(next) => {
+                  setSupplierSort(next);
+                  saveSortPref("suppliers.sort", next);
+                }}
+              />
+              {ledgers.length > 0 && (
               <label className="search-pill" style={{ width: "100%", maxWidth: 260, flex: "1 1 180px" }}>
                 <Search size={14} style={{ color: "var(--ink-3)" }} />
                 <input
@@ -604,6 +673,7 @@ export const PurchasesPage = memo(function PurchasesPage({
                 />
               </label>
             )}
+            </div>
           </div>
 
           {visibleLedgers.length ? (
@@ -693,8 +763,18 @@ export const PurchasesPage = memo(function PurchasesPage({
       ) : (
         <section className="surface stack">
           <div className="between">
-            <h3 style={{ margin: 0, fontSize: 16 }}>All purchase bills</h3>
-            <span className="badge">{allBills.length}</span>
+            <div className="strip">
+              <h3 style={{ margin: 0, fontSize: 16 }}>All purchase bills</h3>
+              <span className="badge">{allBills.length}</span>
+            </div>
+            <SortSelect
+              sortKey="purchases.sort"
+              value={purchaseSort}
+              onChange={(next) => {
+                setPurchaseSort(next);
+                saveSortPref("purchases.sort", next);
+              }}
+            />
           </div>
           {visibleBills.length ? (
             <>

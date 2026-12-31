@@ -131,6 +131,14 @@ export function computeV2Balances(book: LedgerBook): BalanceSnapshot {
     }
   }
 
+  // Apply non-cancelled account-to-account transfers (never counted as revenue/expense).
+  for (const tr of book.transfers || []) {
+    if (tr.cancelled) continue;
+    if (tr.fromAccount === tr.toAccount || tr.amountMinor <= 0) continue;
+    walletBalances[tr.fromAccount] -= tr.amountMinor;
+    walletBalances[tr.toAccount] += tr.amountMinor;
+  }
+
   const cashTotalMinor = Object.values(walletBalances).reduce((a, b) => a + b, 0);
   return { walletBalances, cashTotalMinor, receivableMinor, payableMinor };
 }

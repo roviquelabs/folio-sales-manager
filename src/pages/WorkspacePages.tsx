@@ -85,6 +85,20 @@ import {
 import { googleConfigured, type DriveSession } from "../storage/drive.ts";
 import { AnimatedNumber, SegmentedControl, Sheet } from "../components/UI.tsx";
 import { ReminderSheet } from "../components/ReminderSheet.tsx";
+import { SetupChecklist } from "../components/SetupChecklist.tsx";
+import { StockLedgerView } from "../components/StockLedgerView.tsx";
+import { AccountTransfersSection } from "../components/AccountTransfersSection.tsx";
+import { CsvImportWizard } from "../components/CsvImportWizard.tsx";
+import { SortSelect } from "../components/SortViewControls.tsx";
+import {
+  compareDate,
+  compareNumber,
+  compareText,
+  loadSortPref,
+  saveSortPref,
+  stableSort,
+  type SortOptionId,
+} from "../core/preferences.ts";
 import { SwipeToDelete } from "../components/SwipeToDelete.tsx";
 import { TransactionsChart } from "../components/TransactionsChart.tsx";
 import type { ComposerMode } from "../components/Composer.tsx";
@@ -173,13 +187,15 @@ export const HomePage = memo(function HomePage({
   onSelectTx,
   onNavigate,
   staffMode = false,
+  hasDriveSession = false,
 }: {
   book: LedgerBook;
   summary: ReturnType<typeof computeSummary>;
   onOpenComposer: (mode: ComposerMode) => void;
   onSelectTx: (tx: Transaction) => void;
-  onNavigate: (tab: "Sales" | "Stock" | "Money") => void;
+  onNavigate: (tab: "Sales" | "Stock" | "Money" | "Settings") => void;
   staffMode?: boolean;
+  hasDriveSession?: boolean;
 }) {
   const ccy = book.profile.currency;
   const purchaseBillIds = new Set(
@@ -197,6 +213,11 @@ export const HomePage = memo(function HomePage({
       t.totalMinor > t.paidMinor,
   );
 
+  const [checklistDismissed, setChecklistDismissed] = useState(
+    () =>
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem("folioSetupChecklistDismissed") === "1",
+  );
   const [reminderRow, setReminderRow] = useState<{
     customerName: string;
     phone?: string;
@@ -216,6 +237,27 @@ export const HomePage = memo(function HomePage({
 
   return (
     <div className="stack" style={{ gap: 18 }}>
+      {!checklistDismissed && (
+        <SetupChecklist
+          book={book}
+          hasDriveSession={hasDriveSession}
+          onAction={(act) => {
+            if (act === "business" || act === "backup") onNavigate("Settings");
+            else if (act === "product") onOpenComposer("Product");
+            else if (act === "customer") onOpenComposer("Party");
+            else if (act === "purchase") onOpenComposer("Purchase");
+            else if (act === "sale") onOpenComposer("Sale");
+          }}
+          onDismiss={() => {
+            setChecklistDismissed(true);
+            try {
+              localStorage.setItem("folioSetupChecklistDismissed", "1");
+            } catch {
+              // ignore storage errors
+            }
+          }}
+        />
+      )}
       <div className="strip" style={{ gap: 10 }}>
         <button
           type="button"
@@ -506,7 +548,20 @@ export const SalesPage = memo(function SalesPage({
   const [refundCreditErr, setRefundCreditErr] = useState("");
   const [refundCreditBusy, setRefundCreditBusy] = useState(false);
   const [custFilter, setCustFilter] = useState<CustomerFilter>("All");
-  const [custSort, setCustSort] = useState<CustomerSort>("highest_spend");
+  const [custSort, setCustSort] = useState<CustomerSort>(() => {
+    try {
+      const saved = typeof localStorage !== "undefined" ? localStorage.getItem("folio.pref.customers.sort") : null;
+      if (saved === "highest_spend" || saved === "most_frequent" || saved === "highest_due" || saved === "recent") {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return "highest_spend";
+  });
+  const [salesSort, setSalesSort] = useState<SortOptionId>(() =>
+    loadSortPref("sales.sort"),
+  );
   const [copiedPhone, setCopiedPhone] = useState(false);
 
   useEffect(() => {
@@ -562,24 +617,37 @@ export const SalesPage = memo(function SalesPage({
     [book.parties, activeCustomer?.partyId],
   );
 
-  const salesRows = useMemo(
-    () =>
-      rows.filter((t) => {
-        if (t.type !== "Sale" && t.type !== "Order") return false;
-        if (channel !== "All" && (t.channel || "In store") !== channel) return false;
-        if (statusFilter !== "All" && t.status !== statusFilter) return false;
-        if (fromDateFilter && t.date < fromDateFilter) return false;
-        if (toDateFilter && t.date > toDateFilter) return false;
-        const q = salesQuery.trim().toLowerCase();
-        if (q) {
-          const itemNames = t.lines.map((l) => l.productName).join(" ");
-          const hay = `${t.number} ${t.partyName || ""} ${t.partyPhone || ""} ${itemNames} ${t.orderRef || ""}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      }),
-    [rows, channel, statusFilter, fromDateFilter, toDateFilter, salesQuery],
-  );
+  const salesRows = useMemo(() => {
+    const filtered = rows.filter((t) => {
+      if (t.type !== "Sale" && t.type !== "Order") return false;
+      if (channel !== "All" && (t.channel || "In store") !== channel) return false;
+      if (statusFilter !== "All" && t.status !== statusFilter) return false;
+      if (fromDateFilter && t.date < fromDateFilter) return false;
+      if (toDateFilter && t.date > toDateFilter) return false;
+      const q = salesQuery.trim().toLowerCase();
+      if (q) {
+        const itemNames = t.lines.map((l) => l.productName).join(" ");
+        const hay = `${t.number} ${t.partyName || ""} ${t.partyPhone || ""} ${itemNames} ${t.orderRef || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return stableSort(filtered, (a, b) => {
+      switch (salesSort) {
+        case "oldest":
+          return compareDate(a.date, b.date, false) || compareDate(a.createdAt, b.createdAt, false);
+        case "amount_desc":
+          return compareNumber(a.totalMinor, b.totalMinor, true);
+        case "amount_asc":
+          return compareNumber(a.totalMinor, b.totalMinor, false);
+        case "updated":
+          return compareDate(a.updatedAt, b.updatedAt, true);
+        case "newest":
+        default:
+          return compareDate(a.date, b.date, true) || compareDate(a.createdAt, b.createdAt, true);
+      }
+    });
+  }, [rows, channel, statusFilter, fromDateFilter, toDateFilter, salesQuery, salesSort]);
   const visibleSales = salesRows.slice(0, limit);
 
   if (view === "Customers" && activeCustomer) {
@@ -1221,7 +1289,15 @@ export const SalesPage = memo(function SalesPage({
               <select
                 aria-label="Sort customers"
                 value={custSort}
-                onChange={(e) => setCustSort(e.target.value as CustomerSort)}
+                onChange={(e) => {
+                  const next = e.target.value as CustomerSort;
+                  setCustSort(next);
+                  try {
+                    localStorage.setItem("folio.pref.customers.sort", next);
+                  } catch {
+                    // ignore storage errors
+                  }
+                }}
                 style={{ width: "auto", minWidth: 140, minHeight: 34, fontSize: 12.5 }}
               >
                 <option value="highest_spend">Highest spend</option>
@@ -1385,6 +1461,14 @@ export const SalesPage = memo(function SalesPage({
                   <option value="Credit">Credit</option>
                   <option value="Returned">Returned</option>
                 </select>
+                <SortSelect
+                  sortKey="sales.sort"
+                  value={salesSort}
+                  onChange={(next) => {
+                    setSalesSort(next);
+                    saveSortPref("sales.sort", next);
+                  }}
+                />
               </label>
               <label className="field">
                 From date
@@ -1478,6 +1562,7 @@ export const StockPage = memo(function StockPage({
   onEditProduct,
   onAddVariant,
   onDeleteProduct,
+  onSaveBook,
   staffMode = false,
 }: {
   book: LedgerBook;
@@ -1487,9 +1572,14 @@ export const StockPage = memo(function StockPage({
   onEditProduct: (p: Product) => void;
   onAddVariant: (p: Product) => void;
   onDeleteProduct: (productId: string) => Promise<void>;
+  onSaveBook?: (next: LedgerBook) => Promise<void>;
   staffMode?: boolean;
 }) {
   const ccy = book.profile.currency;
+  const [stockTab, setStockTab] = useState<"Catalog" | "Movements" | "CSV Import">("Catalog");
+  const [productSort, setProductSort] = useState<SortOptionId>(() =>
+    loadSortPref("products.sort"),
+  );
   const [filter, setFilter] = useState("");
   const [stockFilter, setStockFilter] = useState<StockFilter>("all");
   const deferredFilter = useDeferredValue(filter);
@@ -1505,10 +1595,31 @@ export const StockPage = memo(function StockPage({
     [book.products],
   );
 
-  const visibleProducts = useMemo(
-    () => filterProductsByStockAndQuery(book.products, deferredFilter, stockFilter),
-    [book.products, deferredFilter, stockFilter],
-  );
+  const visibleProducts = useMemo(() => {
+    const base = filterProductsByStockAndQuery(book.products, deferredFilter, stockFilter);
+    return stableSort(base, (a, b) => {
+      switch (productSort) {
+        case "oldest":
+          return compareDate(a.updatedAt, b.updatedAt, false);
+        case "name_asc":
+          return compareText(a.name, b.name) || compareText(a.variant, b.variant);
+        case "name_desc":
+          return compareText(b.name, a.name) || compareText(b.variant, a.variant);
+        case "stock_desc":
+          return compareNumber(a.stock, b.stock, true);
+        case "stock_asc":
+          return compareNumber(a.stock, b.stock, false);
+        case "value_desc":
+          return compareNumber(a.stock * a.priceMinor, b.stock * b.priceMinor, true);
+        case "value_asc":
+          return compareNumber(a.stock * a.priceMinor, b.stock * b.priceMinor, false);
+        case "updated":
+        case "newest":
+        default:
+          return compareDate(a.updatedAt, b.updatedAt, true);
+      }
+    });
+  }, [book.products, deferredFilter, stockFilter, productSort]);
   const groupedProducts = useMemo(
     () => groupProductsByParent(book.products, visibleProducts),
     [book.products, visibleProducts],
@@ -1552,6 +1663,22 @@ export const StockPage = memo(function StockPage({
         )}
       </div>
 
+      <SegmentedControl
+        label="Stock view"
+        options={onSaveBook && !staffMode ? ["Catalog", "Movements", "CSV Import"] : ["Catalog", "Movements"]}
+        value={stockTab}
+        onChange={(v) => setStockTab(v as "Catalog" | "Movements" | "CSV Import")}
+      />
+
+      {stockTab === "Movements" ? (
+        <StockLedgerView book={book} />
+      ) : stockTab === "CSV Import" && onSaveBook && !staffMode ? (
+        <CsvImportWizard
+          book={book}
+          onSaveBook={onSaveBook}
+          onClose={() => setStockTab("Catalog")}
+        />
+      ) : (
       <section className="surface stack">
         <div className="between" style={{ flexWrap: "wrap" }}>
           <div className="strip">
@@ -1559,15 +1686,25 @@ export const StockPage = memo(function StockPage({
             <span className="badge">{book.products.length}</span>
           </div>
           {book.products.length > 0 && (
-            <label className="search-pill" style={{ width: "100%", maxWidth: 260, flex: "1 1 180px" }}>
-              <Search size={14} style={{ color: "var(--ink-3)" }} />
-              <input
-                type="search"
-                placeholder="Filter products, SKU…"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
+            <div className="strip" style={{ gap: 8, flexWrap: "wrap" }}>
+              <SortSelect
+                sortKey="products.sort"
+                value={productSort}
+                onChange={(next) => {
+                  setProductSort(next);
+                  saveSortPref("products.sort", next);
+                }}
               />
-            </label>
+              <label className="search-pill" style={{ width: "100%", maxWidth: 260, flex: "1 1 180px" }}>
+                <Search size={14} style={{ color: "var(--ink-3)" }} />
+                <input
+                  type="search"
+                  placeholder="Filter products, SKU…"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+              </label>
+            </div>
           )}
         </div>
         {book.products.length > 0 && (
@@ -1840,6 +1977,7 @@ export const StockPage = memo(function StockPage({
           </p>
         )}
       </section>
+      )}
     </div>
   );
 });
@@ -1855,6 +1993,7 @@ export const MoneyPage = memo(function MoneyPage({
   onDeleteTx,
   onSelectTx,
   onSaveClosing,
+  onSaveBook,
   staffMode,
 }: {
   book: LedgerBook;
@@ -1867,16 +2006,36 @@ export const MoneyPage = memo(function MoneyPage({
   onDeleteTx: (txId: string) => Promise<void>;
   onSelectTx: (tx: Transaction) => void;
   onSaveClosing?: (closing: DailyClosing) => Promise<void>;
+  onSaveBook?: (next: LedgerBook) => Promise<void>;
   staffMode?: boolean;
 }) {
   const ccy = book.profile.currency;
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [partyLimit, setPartyLimit] = useState(20);
   const [confirmPartyId, setConfirmPartyId] = useState("");
-  const expenses = useMemo(
-    () => summary.periodTx.filter((t) => t.type === "Expense"),
-    [summary.periodTx],
+  const [expenseSort, setExpenseSort] = useState<SortOptionId>(() =>
+    loadSortPref("expenses.sort"),
   );
+  const expenses = useMemo(() => {
+    const raw = summary.periodTx.filter((t) => t.type === "Expense");
+    return stableSort(raw, (a, b) => {
+      switch (expenseSort) {
+        case "oldest":
+          return compareDate(a.date, b.date, false) || compareDate(a.createdAt, b.createdAt, false);
+        case "amount_desc":
+          return compareNumber(a.totalMinor, b.totalMinor, true);
+        case "amount_asc":
+          return compareNumber(a.totalMinor, b.totalMinor, false);
+        case "category_asc":
+          return compareText(a.category, b.category);
+        case "category_desc":
+          return compareText(b.category, a.category);
+        case "newest":
+        default:
+          return compareDate(a.date, b.date, true) || compareDate(a.createdAt, b.createdAt, true);
+      }
+    });
+  }, [summary.periodTx, expenseSort]);
   const visibleExpenses = expenses.slice(0, limit);
   const visibleParties = book.parties.slice(0, partyLimit);
 
@@ -2052,9 +2211,19 @@ export const MoneyPage = memo(function MoneyPage({
       </div>
 
       <section className="surface">
-        <div className="between" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>Expenses</h3>
-          <span className="badge">{expenses.length}</span>
+        <div className="between" style={{ marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+          <div className="strip">
+            <h3 style={{ margin: 0, fontSize: 16 }}>Expenses</h3>
+            <span className="badge">{expenses.length}</span>
+          </div>
+          <SortSelect
+            sortKey="expenses.sort"
+            value={expenseSort}
+            onChange={(next) => {
+              setExpenseSort(next);
+              saveSortPref("expenses.sort", next);
+            }}
+          />
         </div>
         {visibleExpenses.length ? (
           <>
@@ -2087,6 +2256,15 @@ export const MoneyPage = memo(function MoneyPage({
           </p>
         )}
       </section>
+
+      {onSaveBook && (
+        <AccountTransfersSection
+          book={book}
+          walletBalances={summary.walletBalances}
+          onSaveBook={onSaveBook}
+          staffMode={staffMode}
+        />
+      )}
 
       {onSaveClosing && (
         <ReportsPanel
@@ -2705,6 +2883,32 @@ export const SettingsPage = memo(function SettingsPage({
       </section>
 
       {/* Staff mode */}
+      <section className="surface stack" style={{ gap: 10 }}>
+        <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <h3 style={{ margin: "0 0 2px" }}>Setup checklist</h3>
+            <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+              Reopen the getting-started checklist on Home to track remaining setup steps.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ minHeight: 40 }}
+            onClick={() => {
+              try {
+                localStorage.removeItem("folioSetupChecklistDismissed");
+              } catch {
+                // ignore storage errors
+              }
+              setMsg("Setup checklist reopened on Home.");
+            }}
+          >
+            Reopen checklist
+          </button>
+        </div>
+      </section>
+
       {onToggleStaffMode && (
         <section className="surface stack" style={{ gap: 10 }}>
           <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>

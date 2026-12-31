@@ -410,7 +410,7 @@ try {
   await page.getByRole("heading", { name: "Owner Admin Portal" }).waitFor();
   await page.getByLabel("Admin Passkey").waitFor();
 
-  // Public Privacy & Terms routes render cleanly for Google & Cashfree verification
+  // Public Privacy & Terms routes render cleanly for Google & Dodo Payments verification
   await page.goto("http://127.0.0.1:4188/privacy");
   await page.getByRole("heading", { name: "Privacy Policy" }).waitFor();
   await page.goto("http://127.0.0.1:4188/terms");
