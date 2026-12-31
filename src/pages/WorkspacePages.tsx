@@ -1844,10 +1844,12 @@ export const StockPage = memo(function StockPage({
                       className="row-item"
                       style={{
                         cursor: "default",
+                        flexWrap: "nowrap",
+                        alignItems: "center",
                         paddingLeft: isChild ? 28 : undefined,
                         background: isChild ? "var(--bg)" : undefined,
                         borderRadius: isChild ? 10 : undefined,
-                        gap: 10,
+                        gap: 8,
                       }}
                     >
                       <button
@@ -1929,7 +1931,14 @@ export const StockPage = memo(function StockPage({
 
                 return (
                   <div key={group.key} className="stack" style={{ gap: 6 }}>
-                    <div className="row-item" style={{ flexWrap: "wrap", gap: 10 }}>
+                    <div
+                      className="row-item"
+                      style={{
+                        flexWrap: "nowrap",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
                       <button
                         type="button"
                         onClick={() =>
@@ -1939,7 +1948,7 @@ export const StockPage = memo(function StockPage({
                           }))
                         }
                         style={{
-                          flex: "1 1 190px",
+                          flex: "1 1 0",
                           minWidth: 0,
                           border: 0,
                           background: "transparent",
@@ -1949,7 +1958,7 @@ export const StockPage = memo(function StockPage({
                           cursor: "pointer",
                           display: "flex",
                           alignItems: "center",
-                          gap: 10,
+                          gap: 8,
                         }}
                         aria-expanded={isExpanded}
                       >
@@ -1978,9 +1987,10 @@ export const StockPage = memo(function StockPage({
                           flexDirection: "column",
                           alignItems: "flex-end",
                           gap: 3,
+                          flexShrink: 0,
                         }}
                       >
-                        <strong style={{ fontSize: 13.5 }}>{priceLabel}</strong>
+                        <strong style={{ fontSize: 13.5, fontVariantNumeric: "tabular-nums" }}>{priceLabel}</strong>
                         <span
                           className={`badge ${
                             group.outOfStockCount === group.variants.length
