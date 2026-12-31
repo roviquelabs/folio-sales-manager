@@ -2503,6 +2503,7 @@ export const SettingsPage = memo(function SettingsPage({
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [syncDataOpen, setSyncDataOpen] = useState(false);
   const [savedCopies, setSavedCopies] = useState<PreMigrationBackup[]>([]);
   const [restoreState, setRestoreState] = useState<"idle" | "checking" | "restored" | "none" | "error">("idle");
   const [restoreMsg, setRestoreMsg] = useState("");
@@ -2750,6 +2751,51 @@ export const SettingsPage = memo(function SettingsPage({
         </div>
       </section>
 
+      {/* Sync & Data (Google Account Sync + Backup & Restore grouped cleanly) */}
+      <section className="surface stack" style={{ gap: syncDataOpen ? 12 : 0 }}>
+        <button
+          type="button"
+          aria-expanded={syncDataOpen}
+          onClick={() => setSyncDataOpen((v) => !v)}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            width: "100%",
+            border: 0,
+            background: "transparent",
+            padding: 0,
+            textAlign: "left",
+            cursor: "pointer",
+            minHeight: 40,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <span
+              className="row-icon"
+              style={{ background: "var(--accent-soft)", color: "var(--accent)", flexShrink: 0 }}
+            >
+              <Cloud size={17} aria-hidden="true" />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ margin: 0, fontSize: 15.5 }}>Sync &amp; Data</h3>
+              <small className="muted">
+                {session
+                  ? `${session.user.email} · ${syncLabel}`
+                  : "Google Account Sync & Backup / Restore"}
+              </small>
+            </div>
+          </div>
+          {syncDataOpen ? (
+            <ChevronDown size={16} className="muted" style={{ flexShrink: 0 }} />
+          ) : (
+            <ChevronRight size={16} className="muted" style={{ flexShrink: 0 }} />
+          )}
+        </button>
+
+        {syncDataOpen && (
+          <div className="stack" style={{ gap: 12, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
       {/* Google Account Sync */}
       <section className="surface stack">
         <div className="between" style={{ flexWrap: "wrap" }}>
@@ -3043,6 +3089,9 @@ export const SettingsPage = memo(function SettingsPage({
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
           </div>
         )}
       </section>
