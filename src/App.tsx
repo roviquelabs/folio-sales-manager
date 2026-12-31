@@ -10,6 +10,7 @@ import {
   useTransition,
 } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   Building2,
   ChevronRight,
@@ -32,6 +33,11 @@ import {
   Wallet as WalletIcon,
   X,
 } from "lucide-react";
+import {
+  detectLowStockAlerts,
+  formatLowStockSummary,
+  type LowStockAlertItem,
+} from "./core/lowStockAlerts.ts";
 import {
   activeTrashItems,
   addOrUpdateProduct,
@@ -303,6 +309,8 @@ export function App() {
   const [checklistShowWhenComplete, setChecklistShowWhenComplete] = useState(false);
   const [navHistory, setNavHistory] = useState<NavRoute[]>([]);
   const [fabOpen, setFabOpen] = useState(false);
+  const seenLowStockRef = useRef<Set<string>>(new Set());
+  const [lowStockAlert, setLowStockAlert] = useState<LowStockAlertItem[] | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const [activeId, setActiveId] = useState(
     () => localStorage.getItem("ledgerlyBookId") || "",
@@ -1105,6 +1113,16 @@ export function App() {
     });
     setActiveId(nextBook.id);
     localStorage.setItem("ledgerlyBookId", nextBook.id);
+    const prevProducts = books?.find((b) => b.id === nextBook.id)?.products || [];
+    const { triggered, nextSeenKeys } = detectLowStockAlerts(
+      prevProducts,
+      nextBook.products,
+      seenLowStockRef.current,
+    );
+    seenLowStockRef.current = nextSeenKeys;
+    if (triggered.length > 0) {
+      setLowStockAlert(triggered);
+    }
     setToast(session ? "Saved · syncing…" : "Saved on device");
     if (!navigator.onLine) {
       pendingOfflineSyncRef.current = true;
@@ -2522,6 +2540,78 @@ export function App() {
           </div>
         </>
       )}
+
+      {lowStockAlert &&
+        lowStockAlert.length > 0 &&
+        !composer &&
+        !selectedTx &&
+        !showTrash &&
+        !showPlans &&
+        !showAdmin &&
+        (() => {
+          const summary = formatLowStockSummary(lowStockAlert);
+          return (
+            <div
+              className={`low-stock-toast${summary.isOutOfStock ? " is-critical" : ""}`}
+              role="status"
+              aria-live="polite"
+            >
+              <AlertTriangle
+                size={18}
+                style={{
+                  flexShrink: 0,
+                  color: summary.isOutOfStock ? "var(--red)" : "var(--amber)",
+                }}
+                aria-hidden="true"
+              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong
+                  style={{
+                    display: "block",
+                    fontSize: 13,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {summary.title}
+                </strong>
+                <small
+                  className="muted"
+                  style={{
+                    display: "block",
+                    fontSize: 11.5,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {summary.subtitle}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-accent"
+                style={{ flexShrink: 0, minHeight: 34, padding: "0 10px" }}
+                onClick={() => {
+                  setLowStockAlert(null);
+                  switchTab("Stock");
+                }}
+              >
+                View Stock
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                aria-label="Dismiss low-stock alert"
+                style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, flexShrink: 0 }}
+                onClick={() => setLowStockAlert(null)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          );
+        })()}
 
       <nav className="mobile-dock" aria-label="Mobile navigation">
         {MOBILE_PRIMARY_TABS.map((t) => (
