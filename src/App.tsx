@@ -57,6 +57,10 @@ import {
   updatePurchase,
   updateSaleOrOrder,
 } from "./core/ledger.ts";
+import {
+  isSetupChecklistDismissed,
+  setSetupChecklistDismissed,
+} from "./core/helpContent.ts";
 import { formatMoney, todayISO } from "./core/money.ts";
 import { getOrCreateDeviceCode, resolveSyncConflict } from "./core/sync.ts";
 import { isActionBlockedInStaffMode, loadStaffMode, persistStaffMode } from "./core/staffMode.ts";
@@ -278,6 +282,10 @@ export function App() {
   );
   const [books, setBooks] = useState<LedgerBook[]>();
   const [loadErr, setLoadErr] = useState("");
+  const [checklistDismissed, setChecklistDismissed] = useState(() =>
+    isSetupChecklistDismissed(),
+  );
+  const [checklistShowWhenComplete, setChecklistShowWhenComplete] = useState(false);
   const [activeId, setActiveId] = useState(
     () => localStorage.getItem("ledgerlyBookId") || "",
   );
@@ -1800,6 +1808,13 @@ export function App() {
                   summary={summary}
                   staffMode={staffMode}
                   hasDriveSession={Boolean(session)}
+                  checklistDismissed={checklistDismissed}
+                  checklistShowWhenComplete={checklistShowWhenComplete}
+                  onDismissChecklist={() => {
+                    setChecklistDismissed(true);
+                    setChecklistShowWhenComplete(false);
+                    setSetupChecklistDismissed(true);
+                  }}
                   onOpenComposer={openComposer}
                   onSelectTx={setSelectedTx}
                   onNavigate={switchTab}
@@ -1962,6 +1977,13 @@ export function App() {
                   onSignOut={signOut}
                   onRestoreBooks={restoreBooks}
                   onOpenComposer={openComposer}
+                  onReopenChecklist={() => {
+                    setSetupChecklistDismissed(false);
+                    setChecklistDismissed(false);
+                    setChecklistShowWhenComplete(true);
+                    setToast("Setup checklist reopened on Home");
+                    startTransition(() => setTab("Home"));
+                  }}
                   onSaveBook={commitBook}
                   onOpenTrash={() => setShowTrash(true)}
                   onPinUpdated={(next) => {

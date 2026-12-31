@@ -86,6 +86,10 @@ import { googleConfigured, type DriveSession } from "../storage/drive.ts";
 import { AnimatedNumber, SegmentedControl, Sheet } from "../components/UI.tsx";
 import { ReminderSheet } from "../components/ReminderSheet.tsx";
 import { SetupChecklist } from "../components/SetupChecklist.tsx";
+import {
+  isSetupChecklistDismissed,
+  setSetupChecklistDismissed,
+} from "../core/helpContent.ts";
 import { StockLedgerView } from "../components/StockLedgerView.tsx";
 import { AccountTransfersSection } from "../components/AccountTransfersSection.tsx";
 import { CsvImportWizard } from "../components/CsvImportWizard.tsx";
@@ -192,6 +196,9 @@ export const HomePage = memo(function HomePage({
   onNavigate,
   staffMode = false,
   hasDriveSession = false,
+  checklistDismissed: checklistDismissedProp,
+  checklistShowWhenComplete = false,
+  onDismissChecklist,
 }: {
   book: LedgerBook;
   summary: ReturnType<typeof computeSummary>;
@@ -200,6 +207,9 @@ export const HomePage = memo(function HomePage({
   onNavigate: (tab: "Sales" | "Stock" | "Money" | "Settings") => void;
   staffMode?: boolean;
   hasDriveSession?: boolean;
+  checklistDismissed?: boolean;
+  checklistShowWhenComplete?: boolean;
+  onDismissChecklist?: () => void;
 }) {
   const ccy = book.profile.currency;
   const purchaseBillIds = new Set(
@@ -217,11 +227,10 @@ export const HomePage = memo(function HomePage({
       t.totalMinor > t.paidMinor,
   );
 
-  const [checklistDismissed, setChecklistDismissed] = useState(
-    () =>
-      typeof localStorage !== "undefined" &&
-      localStorage.getItem("folioSetupChecklistDismissed") === "1",
+  const [localChecklistDismissed, setLocalChecklistDismissed] = useState(() =>
+    isSetupChecklistDismissed(),
   );
+  const checklistDismissed = checklistDismissedProp ?? localChecklistDismissed;
   const [reminderRow, setReminderRow] = useState<{
     customerName: string;
     phone?: string;
@@ -245,6 +254,7 @@ export const HomePage = memo(function HomePage({
         <SetupChecklist
           book={book}
           hasDriveSession={hasDriveSession}
+          showWhenComplete={checklistShowWhenComplete}
           onAction={(act) => {
             if (act === "business" || act === "backup") onNavigate("Settings");
             else if (act === "product") onOpenComposer("Product");
@@ -253,11 +263,11 @@ export const HomePage = memo(function HomePage({
             else if (act === "sale") onOpenComposer("Sale");
           }}
           onDismiss={() => {
-            setChecklistDismissed(true);
-            try {
-              localStorage.setItem("folioSetupChecklistDismissed", "1");
-            } catch {
-              // ignore storage errors
+            if (onDismissChecklist) {
+              onDismissChecklist();
+            } else {
+              setLocalChecklistDismissed(true);
+              setSetupChecklistDismissed(true);
             }
           }}
         />
@@ -2392,6 +2402,7 @@ export const SettingsPage = memo(function SettingsPage({
   onCheckDriveBackup,
   onSaveBackupNow,
   onDeleteAccount,
+  onReopenChecklist,
   onSaveBook,
 }: {
   book: LedgerBook;
@@ -2421,6 +2432,7 @@ export const SettingsPage = memo(function SettingsPage({
   onCheckDriveBackup?: () => Promise<{ exists: boolean; fileCount: number; latestModifiedAt?: string }>;
   onSaveBackupNow?: () => Promise<void>;
   onDeleteAccount?: (confirmation: string) => Promise<{ ok: true; cancelledSubscription: boolean } | { ok: false; error: string }>;
+  onReopenChecklist?: () => void;
   onSaveBook?: (next: LedgerBook) => Promise<void>;
 }) {
   const { lang, setLang, t } = useI18n();
@@ -2994,10 +3006,10 @@ export const SettingsPage = memo(function SettingsPage({
             className="btn btn-sm"
             style={{ minHeight: 40 }}
             onClick={() => {
-              try {
-                localStorage.removeItem("folioSetupChecklistDismissed");
-              } catch {
-                // ignore storage errors
+              if (onReopenChecklist) {
+                onReopenChecklist();
+              } else {
+                setSetupChecklistDismissed(false);
               }
               setMsg("Setup checklist reopened on Home.");
             }}

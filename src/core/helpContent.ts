@@ -1,6 +1,48 @@
 import type { LedgerBook } from "./types.ts";
 import { isCustomerKind } from "./ledger.ts";
 
+export const SETUP_CHECKLIST_DISMISSED_KEY = "folioSetupChecklistDismissed";
+
+export interface ChecklistStorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+function getChecklistStorage(custom?: ChecklistStorageLike): ChecklistStorageLike | null {
+  if (custom) return custom;
+  try {
+    if (typeof localStorage !== "undefined") return localStorage;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function isSetupChecklistDismissed(storage?: ChecklistStorageLike): boolean {
+  const store = getChecklistStorage(storage);
+  if (!store) return false;
+  try {
+    return store.getItem(SETUP_CHECKLIST_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSetupChecklistDismissed(
+  dismissed: boolean,
+  storage?: ChecklistStorageLike,
+): void {
+  const store = getChecklistStorage(storage);
+  if (!store) return;
+  try {
+    if (dismissed) store.setItem(SETUP_CHECKLIST_DISMISSED_KEY, "1");
+    else store.removeItem(SETUP_CHECKLIST_DISMISSED_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export type SetupStep = {
   id: string;
   label: string;

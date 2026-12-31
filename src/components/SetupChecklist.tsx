@@ -8,18 +8,20 @@ export function SetupChecklist({
   hasDriveSession,
   onAction,
   onDismiss,
+  showWhenComplete = false,
 }: {
   book: LedgerBook;
   hasDriveSession: boolean;
   onAction: (action: SetupStep["action"]) => void;
   onDismiss: () => void;
+  showWhenComplete?: boolean;
 }) {
   const steps = useMemo(
     () => computeSetupChecklist(book, hasDriveSession),
     [book, hasDriveSession],
   );
   const completed = steps.filter((s) => s.done).length;
-  if (completed === steps.length) return null;
+  if (completed === steps.length && !showWhenComplete) return null;
 
   const pct = Math.round((completed / steps.length) * 100);
 
@@ -33,7 +35,9 @@ export function SetupChecklist({
         <div className="stack" style={{ gap: 2 }}>
           <strong style={{ fontSize: 14 }}>Setup checklist</strong>
           <small className="muted">
-            {completed} of {steps.length} complete
+            {completed === steps.length
+              ? `All ${steps.length} of ${steps.length} complete`
+              : `${completed} of ${steps.length} complete`}
           </small>
         </div>
         <button

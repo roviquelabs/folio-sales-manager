@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { computeSetupChecklist, HELP_ARTICLES, GLOSSARY_TERMS } from "../src/core/helpContent.ts";
+import {
+  computeSetupChecklist,
+  HELP_ARTICLES,
+  GLOSSARY_TERMS,
+  isSetupChecklistDismissed,
+  setSetupChecklistDismissed,
+  SETUP_CHECKLIST_DISMISSED_KEY,
+  type ChecklistStorageLike,
+} from "../src/core/helpContent.ts";
 import { createBook, addParty, addOrUpdateProduct, recordPurchase, recordSaleOrOrder } from "../src/core/ledger.ts";
 
 describe("Setup Checklist & Help Centre", () => {
@@ -75,5 +83,26 @@ describe("Setup Checklist & Help Centre", () => {
     assert.ok(billing?.body.includes("₹249"));
     assert.ok(billing?.body.includes("₹1,999"));
     assert.ok(!billing?.body.toLowerCase().includes("cashfree"));
+  });
+
+  it("persists dismiss and reopen cleanly using a single shared storage key", () => {
+    const map = new Map<string, string>();
+    const storage: ChecklistStorageLike = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+      removeItem: (k) => {
+        map.delete(k);
+      },
+    };
+    assert.equal(isSetupChecklistDismissed(storage), false);
+    setSetupChecklistDismissed(true, storage);
+    assert.equal(map.get(SETUP_CHECKLIST_DISMISSED_KEY), "1");
+    assert.equal(isSetupChecklistDismissed(storage), true);
+
+    setSetupChecklistDismissed(false, storage);
+    assert.equal(map.has(SETUP_CHECKLIST_DISMISSED_KEY), false);
+    assert.equal(isSetupChecklistDismissed(storage), false);
   });
 });
