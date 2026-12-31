@@ -1375,92 +1375,134 @@ export const SalesPage = memo(function SalesPage({
 
             {visibleCustomers.length ? (
               <div className="row-list">
-                {visibleCustomers.map((c) => (
-                  <div
-                    key={c.key}
-                    className="row-item"
-                    style={{ cursor: "default", flexWrap: "wrap", gap: 10 }}
-                  >
-                    <button
-                      type="button"
-                      style={{
-                        flex: "1 1 190px",
-                        minWidth: 0,
-                        border: 0,
-                        background: "transparent",
-                        padding: 0,
-                        textAlign: "left",
-                        color: "inherit",
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 12,
-                      }}
-                      onClick={() => setSelectedCustomerKey(c.key)}
-                    >
-                      <span className="row-icon">
-                        <Users size={16} />
-                      </span>
-                      <span style={{ minWidth: 0 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <strong style={{ fontSize: 14 }}>{c.name}</strong>
-                          <span className="badge" style={{ fontSize: 11 }}>
-                            {c.customerCode}
-                          </span>
-                          {(() => {
-                            const seg = crmMap.get(c.key)?.segment;
-                            if (!seg) return null;
-                            return (
-                              <span
-                                className={`badge ${
-                                  seg === "VIP"
-                                    ? "good"
-                                    : seg === "Inactive"
-                                      ? "warn"
-                                      : seg === "Regular"
-                                        ? "accent"
-                                        : ""
-                                }`}
-                                style={{ fontSize: 10.5 }}
-                              >
-                                {seg}
-                              </span>
-                            );
-                          })()}
-                        </div>
-                        <small className="muted" style={{ fontSize: 12 }}>
-                          {c.phone ? `${c.phone} · ` : ""}
-                          {c.orderCount} {c.orderCount === 1 ? "order" : "orders"}
-                          {c.totalBilledMinor > 0
-                            ? ` · ${formatMoney(c.totalBilledMinor, ccy)}`
-                            : ""}
-                        </small>
-                      </span>
-                    </button>
+                {visibleCustomers.map((c) => {
+                  const openOrders = c.orders.filter(
+                    (o) =>
+                      (o.type === "Sale" || o.type === "Order") &&
+                      o.status !== "Returned" &&
+                      Math.max(0, o.totalMinor - o.paidMinor) > 0,
+                  );
+                  const partialCount = openOrders.filter((o) => o.paidMinor > 0).length;
+                  const creditCount = openOrders.filter((o) => o.paidMinor <= 0).length;
+                  const hasDue = c.balanceDueMinor > 0;
+                  const isPartialCust = hasDue && partialCount > 0;
+                  const isCreditCust = hasDue && partialCount === 0;
+                  const payClass = isPartialCust
+                    ? " pay-partial"
+                    : isCreditCust
+                      ? " pay-credit"
+                      : "";
+                  const breakdown =
+                    partialCount > 0 && creditCount > 0
+                      ? `${partialCount} partial · ${creditCount} credit`
+                      : undefined;
 
-                    <div className="strip">
-                      {c.balanceDueMinor > 0 ? (
-                        <span className="badge warn">
-                          {formatMoney(c.balanceDueMinor, ccy)} due
+                  return (
+                    <div
+                      key={c.key}
+                      className={`row-item${payClass}`}
+                      style={{ cursor: "default", flexWrap: "wrap", gap: 10 }}
+                    >
+                      <button
+                        type="button"
+                        style={{
+                          flex: "1 1 190px",
+                          minWidth: 0,
+                          border: 0,
+                          background: "transparent",
+                          padding: 0,
+                          textAlign: "left",
+                          color: "inherit",
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 12,
+                        }}
+                        onClick={() => setSelectedCustomerKey(c.key)}
+                      >
+                        <span className="row-icon">
+                          <Users size={16} />
                         </span>
-                      ) : c.totalBilledMinor > 0 ? (
-                        <span className="badge good">Paid</span>
-                      ) : (
-                        <span className="badge">No sales</span>
-                      )}
-                      {c.partyId && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          onClick={() => onOpenComposer("Sale", c.partyId)}
-                        >
-                          <Plus size={13} />
-                          Sale
-                        </button>
-                      )}
+                        <span style={{ minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: 14 }}>{c.name}</strong>
+                            <span className="badge" style={{ fontSize: 11 }}>
+                              {c.customerCode}
+                            </span>
+                            {(() => {
+                              const seg = crmMap.get(c.key)?.segment;
+                              if (!seg) return null;
+                              return (
+                                <span
+                                  className={`badge ${
+                                    seg === "VIP"
+                                      ? "good"
+                                      : seg === "Inactive"
+                                        ? "warn"
+                                        : seg === "Regular"
+                                          ? "accent"
+                                          : ""
+                                  }`}
+                                  style={{ fontSize: 10.5 }}
+                                >
+                                  {seg}
+                                </span>
+                              );
+                            })()}
+                          </div>
+                          <small className="muted" style={{ fontSize: 12 }}>
+                            {c.phone ? `${c.phone} · ` : ""}
+                            {c.orderCount} {c.orderCount === 1 ? "order" : "orders"}
+                            {c.totalBilledMinor > 0
+                              ? ` · ${formatMoney(c.totalBilledMinor, ccy)}`
+                              : ""}
+                            {breakdown ? ` · ${breakdown}` : ""}
+                          </small>
+                        </span>
+                      </button>
+
+                      <div className="strip" style={{ flexWrap: "nowrap", alignItems: "center", gap: 8 }}>
+                        {isPartialCust ? (
+                          <span
+                            className="strip"
+                            style={{ gap: 6, flexWrap: "nowrap", alignItems: "center" }}
+                            title={breakdown}
+                          >
+                            <span className="pay-pill partial">Partial</span>
+                            <span className="due-text partial">
+                              {formatMoney(c.balanceDueMinor, ccy)} due
+                            </span>
+                          </span>
+                        ) : isCreditCust ? (
+                          <span
+                            className="strip"
+                            style={{ gap: 6, flexWrap: "nowrap", alignItems: "center" }}
+                          >
+                            <span className="pay-pill credit">Credit</span>
+                            <span className="due-text credit">
+                              {formatMoney(c.balanceDueMinor, ccy)} due
+                            </span>
+                          </span>
+                        ) : c.totalBilledMinor > 0 ? (
+                          <span className="pay-pill paid">Paid</span>
+                        ) : (
+                          <span className="badge">No sales</span>
+                        )}
+                        {c.partyId && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            style={{ flexShrink: 0 }}
+                            onClick={() => onOpenComposer("Sale", c.partyId)}
+                          >
+                            <Plus size={13} />
+                            Sale
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <p className="muted" style={{ margin: 0 }}>
