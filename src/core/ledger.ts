@@ -1046,6 +1046,8 @@ export function recordSaleOrOrder(
     note?: string;
     fromOrderId?: string;
     allowOversell?: boolean;
+    /** Preserves an existing document number when editing so the sequence counter never advances. */
+    existingNumber?: string;
   },
 ): LedgerBook {
   if (!input.lines.length) throw Error("Add at least one item");
@@ -1206,11 +1208,19 @@ export function recordSaleOrOrder(
           ? "Partial"
           : "Credit";
 
-  const { number: txNumber, counters: countersAfterTx } = allocateNumber(
-    book,
-    input.type === "Order" ? "ORD" : "INV",
-  );
-  let nextCounters = countersAfterTx;
+  let txNumber: string;
+  let nextCounters: Record<string, number>;
+  if (input.existingNumber) {
+    txNumber = input.existingNumber;
+    nextCounters = seedCountersFromBook(book);
+  } else {
+    const allocated = allocateNumber(
+      book,
+      input.type === "Order" ? "ORD" : "INV",
+    );
+    txNumber = allocated.number;
+    nextCounters = allocated.counters;
+  }
 
   const tx: Transaction = {
     id: newId("tx"),
@@ -1563,8 +1573,13 @@ export function updateSaleOrOrder(
   const next = recordSaleOrOrder(baseBook, {
     ...input,
     type: oldTx.status === "Returned" ? "Sale" : input.type,
+    existingNumber: oldTx.number,
   });
-  const [createdTx, ...restTxs] = next.transactions;
+  const createdIdx = next.transactions.findIndex(
+    (t) => t.type === "Sale" || t.type === "Order",
+  );
+  const createdTx = next.transactions[createdIdx >= 0 ? createdIdx : 0];
+  const restTxs = next.transactions.filter((_, idx) => idx !== (createdIdx >= 0 ? createdIdx : 0));
   const updatedTx: Transaction = {
     ...createdTx,
     id: oldTx.id,
@@ -1575,7 +1590,8 @@ export function updateSaleOrOrder(
     updatedAt: now,
   };
   const transactions = [...restTxs];
-  transactions.splice(oldIdx, 0, updatedTx);
+  const existingPos = Math.min(oldIdx, transactions.length);
+  transactions.splice(existingPos, 0, updatedTx);
 
   return {
     ...next,
