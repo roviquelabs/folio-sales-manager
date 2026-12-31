@@ -522,7 +522,39 @@ async function driveFetch(
     throw Error("Google session expired. Tap Reconnect to sync.");
   }
   if (!res.ok) {
-    throw Error(`Google Drive error (${res.status}). Retry in a moment.`);
+    let reason = "";
+    let detail = "";
+    try {
+      const errJson = (await res.json()) as {
+        error?: {
+          message?: string;
+          errors?: { reason?: string; message?: string }[];
+        };
+      };
+      reason = String(errJson?.error?.errors?.[0]?.reason || "").trim();
+      detail = String(errJson?.error?.message || "").trim();
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const lowerReason = `${reason} ${detail}`.toLowerCase();
+    if (
+      res.status === 403 &&
+      (lowerReason.includes("insufficient") ||
+        lowerReason.includes("scope") ||
+        lowerReason.includes("permission"))
+    ) {
+      throw Error(
+        "Google Drive permission missing. Tap Reconnect and allow Drive access.",
+      );
+    }
+    if (res.status === 403 && lowerReason.includes("quota")) {
+      throw Error("Google Drive storage is full. Free up space and retry.");
+    }
+    if (res.status === 403 && lowerReason.includes("not configured")) {
+      throw Error("Google Drive API is disabled in Google Cloud Console.");
+    }
+    const suffix = reason ? ` (${res.status}: ${reason})` : ` (${res.status})`;
+    throw Error(`Google Drive error${suffix}. Retry in a moment.`);
   }
   return res;
 }
