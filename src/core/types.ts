@@ -2,8 +2,7 @@ export type Channel =
   | "In store"
   | "Instagram"
   | "WhatsApp"
-  | "Amazon"
-  | "Meesho"
+  | "Ecommerce"
   | "Website"
   | "Other";
 
@@ -11,11 +10,29 @@ export const CHANNELS: Channel[] = [
   "In store",
   "Instagram",
   "WhatsApp",
-  "Amazon",
-  "Meesho",
+  "Ecommerce",
   "Website",
   "Other",
 ];
+
+/** Normalizes legacy marketplace values (Amazon/Meesho) to unified "Ecommerce". */
+export function normalizeChannel(raw?: string | null): Channel {
+  const v = (raw || "").trim().toLowerCase();
+  if (
+    v === "amazon" ||
+    v === "meesho" ||
+    v === "ecommerce" ||
+    v === "e-commerce"
+  ) {
+    return "Ecommerce";
+  }
+  if (v === "in store" || v === "instore" || v === "store") return "In store";
+  if (v === "instagram") return "Instagram";
+  if (v === "whatsapp") return "WhatsApp";
+  if (v === "website") return "Website";
+  if (v === "other") return "Other";
+  return "In store";
+}
 
 export type Wallet = "Cash" | "Bank" | "UPI" | "Wallet";
 export const WALLETS: Wallet[] = ["Cash", "Bank", "UPI", "Wallet"];

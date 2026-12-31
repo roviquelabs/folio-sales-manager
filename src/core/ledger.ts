@@ -3,6 +3,7 @@ import { computeV2Balances, extractNumberSequence, seedCountersFromBook } from "
 import {
   CURRENT_BOOK_VERSION,
   TRASH_RETENTION_DAYS,
+  normalizeChannel,
   type BusinessProfile,
   type Channel,
   type CostFlag,
@@ -2110,7 +2111,7 @@ export function computeSummary(book: LedgerBook, fromDate = "0000", toDate = "99
       cogsMinor += t.cogsMinor;
       orderCostsMinor +=
         t.courierCostMinor + t.commissionMinor + t.packagingCostMinor;
-      const ch = t.channel || "In store";
+      const ch = normalizeChannel(t.channel);
       channelTotals.set(ch, (channelTotals.get(ch) || 0) + t.totalMinor);
     } else if (t.type === "Expense") {
       expensesMinor += t.totalMinor;

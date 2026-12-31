@@ -79,7 +79,7 @@ test("compact gzip encoding compresses significantly, validates checksum and sup
   for (let i = 0; i < 20; i++) {
     book = recordSaleOrOrder(book, {
       type: "Sale",
-      channel: i % 2 ? "Instagram" : "Amazon",
+      channel: i % 2 ? "Instagram" : "Ecommerce",
       orderRef: `REF-${i}`,
       lines: [
         {

@@ -10,8 +10,7 @@ const METRICS = ["Net profit", "Revenue", "Expenses", "Cash flow"] as const;
 const CHANNEL_COLORS: Record<Channel, string> = {
   Instagram: "#E1306C",
   WhatsApp: "#25D366",
-  Amazon: "#FF9900",
-  Meesho: "#9B51E0",
+  Ecommerce: "#FF9500",
   Website: "#007AFF",
   "In store": "#34C759",
   Other: "#8E8E93",

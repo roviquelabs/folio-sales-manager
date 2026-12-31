@@ -70,6 +70,7 @@ import {
 } from "../core/ledger.ts";
 import {
   WALLETS,
+  normalizeChannel,
   type LedgerBook,
   type Party,
   type Product,
@@ -160,7 +161,7 @@ const TxRow = memo(function TxRow({
         <small className="muted" style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <span>
             {tx.date}
-            {tx.channel ? ` · ${tx.channel}` : ""}
+            {tx.channel ? ` · ${normalizeChannel(tx.channel)}` : ""}
             {tx.orderRef ? ` #${tx.orderRef}` : ""}
             {tx.status !== "Paid" ? ` · ${tx.status}` : ""}
           </span>
@@ -646,7 +647,7 @@ export const SalesPage = memo(function SalesPage({
   const salesRows = useMemo(() => {
     const filtered = rows.filter((t) => {
       if (t.type !== "Sale" && t.type !== "Order") return false;
-      if (channel !== "All" && (t.channel || "In store") !== channel) return false;
+      if (channel !== "All" && normalizeChannel(t.channel) !== channel) return false;
       if (statusFilter !== "All" && t.status !== statusFilter) return false;
       if (fromDateFilter && t.date < fromDateFilter) return false;
       if (toDateFilter && t.date > toDateFilter) return false;
@@ -1444,8 +1445,7 @@ export const SalesPage = memo(function SalesPage({
                 "In store",
                 "Instagram",
                 "WhatsApp",
-                "Amazon",
-                "Meesho",
+                "Ecommerce",
               ]}
               value={channel}
               onChange={(next) => {

@@ -19,7 +19,7 @@ const WALKTHROUGH_STEPS = [
     bg: "rgba(10, 132, 255, 0.14)",
     eyebrow: "Step 1 · Home Dashboard",
     title: "Track real profit at a glance",
-    desc: "View your live profit curve, cash & bank balances, and unpaid customer dues across Store, Instagram, WhatsApp, Amazon & Meesho.",
+    desc: "View your live profit curve, cash & bank balances, and unpaid customer dues across Store, Instagram, WhatsApp & Ecommerce.",
     tip: "Tap Sale or Purchase on Home, or use each tab's own Add button to record an entry.",
   },
   {

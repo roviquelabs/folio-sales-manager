@@ -150,7 +150,7 @@ test("channel orders compute exact net profit after courier, commission and pack
   book = recordSaleOrOrder(book, {
     date: "2026-12-19",
     type: "Sale",
-    channel: "Meesho",
+    channel: "Ecommerce",
     orderRef: "MS-200",
     lines: [
       {
@@ -178,7 +178,7 @@ test("channel orders compute exact net profit after courier, commission and pack
   assert.throws(() =>
     recordSaleOrOrder(book, {
       type: "Sale",
-      channel: "Meesho",
+      channel: "Ecommerce",
       orderRef: "MS-200",
       lines: [
         {

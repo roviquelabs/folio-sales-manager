@@ -1,6 +1,6 @@
 import { formatMoney, fromMinor } from "./money.ts";
 import { normalizeWhatsAppDigits } from "./whatsapp.ts";
-import type { LedgerBook } from "./types.ts";
+import { normalizeChannel, type LedgerBook } from "./types.ts";
 
 export type DueReminderRow = {
   partyId?: string;
@@ -98,7 +98,7 @@ export function buildCsvExport(
         t.date,
         t.number,
         t.partyName || "Walk-in",
-        t.channel || "In store",
+        normalizeChannel(t.channel),
         t.status,
         fromMinor(t.subtotalMinor),
         fromMinor(t.taxMinor),
