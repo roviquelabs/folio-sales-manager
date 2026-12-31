@@ -89,15 +89,19 @@ import { SetupChecklist } from "../components/SetupChecklist.tsx";
 import { StockLedgerView } from "../components/StockLedgerView.tsx";
 import { AccountTransfersSection } from "../components/AccountTransfersSection.tsx";
 import { CsvImportWizard } from "../components/CsvImportWizard.tsx";
-import { SortSelect } from "../components/SortViewControls.tsx";
+import { PaymentDetailsSection } from "../components/PaymentDetailsSection.tsx";
+import { SortSelect, ViewToggle } from "../components/SortViewControls.tsx";
 import {
   compareDate,
   compareNumber,
   compareText,
   loadSortPref,
+  loadViewPref,
   saveSortPref,
+  saveViewPref,
   stableSort,
   type SortOptionId,
+  type ViewMode,
 } from "../core/preferences.ts";
 import { SwipeToDelete } from "../components/SwipeToDelete.tsx";
 import { TransactionsChart } from "../components/TransactionsChart.tsx";
@@ -551,7 +555,7 @@ export const SalesPage = memo(function SalesPage({
   const [custSort, setCustSort] = useState<CustomerSort>(() => {
     try {
       const saved = typeof localStorage !== "undefined" ? localStorage.getItem("folio.pref.customers.sort") : null;
-      if (saved === "highest_spend" || saved === "most_frequent" || saved === "highest_due" || saved === "recent") {
+      if (saved === "highest_spend" || saved === "most_frequent" || saved === "highest_due" || saved === "recent" || saved === "oldest" || saved === "name_asc" || saved === "name_desc") {
         return saved;
       }
     } catch {
@@ -1300,10 +1304,13 @@ export const SalesPage = memo(function SalesPage({
                 }}
                 style={{ width: "auto", minWidth: 140, minHeight: 34, fontSize: 12.5 }}
               >
+                <option value="name_asc">Name A–Z</option>
+                <option value="name_desc">Name Z–A</option>
                 <option value="highest_spend">Highest spend</option>
                 <option value="most_frequent">Most frequent</option>
                 <option value="highest_due">Highest due</option>
                 <option value="recent">Most recent</option>
+                <option value="oldest">Oldest first</option>
               </select>
             </div>
 
@@ -1580,6 +1587,9 @@ export const StockPage = memo(function StockPage({
   const [productSort, setProductSort] = useState<SortOptionId>(() =>
     loadSortPref("products.sort"),
   );
+  const [productView, setProductView] = useState<ViewMode>(() =>
+    loadViewPref("products.view", "list", ["list", "grid", "table"]),
+  );
   const [filter, setFilter] = useState("");
   const [stockFilter, setStockFilter] = useState<StockFilter>("all");
   const deferredFilter = useDeferredValue(filter);
@@ -1695,6 +1705,14 @@ export const StockPage = memo(function StockPage({
                   saveSortPref("products.sort", next);
                 }}
               />
+              <ViewToggle
+                modes={["list", "grid", "table"]}
+                value={productView}
+                onChange={(next) => {
+                  setProductView(next);
+                  saveViewPref("products.view", next);
+                }}
+              />
               <label className="search-pill" style={{ width: "100%", maxWidth: 260, flex: "1 1 180px" }}>
                 <Search size={14} style={{ color: "var(--ink-3)" }} />
                 <input
@@ -1730,6 +1748,74 @@ export const StockPage = memo(function StockPage({
           </div>
         )}
         {pagedProducts.length ? (
+          productView === "grid" ? (
+            <div className="products-grid">
+              {pagedProducts.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="surface stack"
+                  style={{
+                    textAlign: "left",
+                    padding: 12,
+                    borderRadius: 12,
+                    gap: 4,
+                    cursor: "pointer",
+                  }}
+                  onClick={() => onEditProduct(p)}
+                >
+                  <strong style={{ fontSize: 13.5, lineHeight: 1.3 }}>
+                    {productDisplayName(p)}
+                  </strong>
+                  <small className="muted" style={{ fontSize: 11.5 }}>{p.sku}</small>
+                  <div className="between" style={{ marginTop: 4, gap: 6 }}>
+                    <strong style={{ fontSize: 13 }}>{formatMoney(p.priceMinor, ccy)}</strong>
+                    <span
+                      className={`badge ${p.trackStock === false ? "" : p.stock <= 0 ? "bad" : p.stock <= p.minStock ? "warn" : "good"}`}
+                      style={{ fontSize: 10.5 }}
+                    >
+                      {p.trackStock === false ? "Untracked" : `Qty ${p.stock}`}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : productView === "table" ? (
+            <div className="responsive-table-wrap">
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid var(--border, var(--line))", color: "var(--muted)" }}>
+                    <th style={{ padding: "8px 10px" }}>Item</th>
+                    <th style={{ padding: "8px 10px" }}>SKU</th>
+                    <th style={{ padding: "8px 10px", textAlign: "right" }}>Price</th>
+                    {!staffMode && <th style={{ padding: "8px 10px", textAlign: "right" }}>Cost</th>}
+                    <th style={{ padding: "8px 10px", textAlign: "right" }}>Stock</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedProducts.map((p) => (
+                    <tr
+                      key={p.id}
+                      style={{ borderBottom: "1px solid var(--border, var(--line))", cursor: "pointer" }}
+                      onClick={() => onEditProduct(p)}
+                    >
+                      <td style={{ padding: "9px 10px", fontWeight: 600 }}>{productDisplayName(p)}</td>
+                      <td style={{ padding: "9px 10px", color: "var(--muted)" }}>{p.sku}</td>
+                      <td style={{ padding: "9px 10px", textAlign: "right" }}>{formatMoney(p.priceMinor, ccy)}</td>
+                      {!staffMode && (
+                        <td style={{ padding: "9px 10px", textAlign: "right", color: "var(--muted)" }}>
+                          {formatMoney(p.costMinor, ccy)}
+                        </td>
+                      )}
+                      <td style={{ padding: "9px 10px", textAlign: "right" }}>
+                        {p.trackStock === false ? "—" : p.stock}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
           <>
             <div className="row-list">
               {pagedGroups.map((group) => {
@@ -1969,6 +2055,7 @@ export const StockPage = memo(function StockPage({
               </div>
             )}
           </>
+          )
         ) : (
           <p className="muted" style={{ margin: 0 }}>
             {book.products.length
@@ -2305,6 +2392,7 @@ export const SettingsPage = memo(function SettingsPage({
   onCheckDriveBackup,
   onSaveBackupNow,
   onDeleteAccount,
+  onSaveBook,
 }: {
   book: LedgerBook;
   books: LedgerBook[];
@@ -2333,6 +2421,7 @@ export const SettingsPage = memo(function SettingsPage({
   onCheckDriveBackup?: () => Promise<{ exists: boolean; fileCount: number; latestModifiedAt?: string }>;
   onSaveBackupNow?: () => Promise<void>;
   onDeleteAccount?: (confirmation: string) => Promise<{ ok: true; cancelledSubscription: boolean } | { ok: false; error: string }>;
+  onSaveBook?: (next: LedgerBook) => Promise<void>;
 }) {
   const { lang, setLang, t } = useI18n();
   const [pass, setPass] = useState("");
@@ -2881,6 +2970,15 @@ export const SettingsPage = memo(function SettingsPage({
           </div>
         )}
       </section>
+
+      {/* Payment Details & Invoice Branding */}
+      {onSaveBook && (
+        <PaymentDetailsSection
+          book={book}
+          onSaveBook={onSaveBook}
+          staffMode={staffMode}
+        />
+      )}
 
       {/* Staff mode */}
       <section className="surface stack" style={{ gap: 10 }}>

@@ -390,27 +390,51 @@ export async function buildInvoicePDF(
     .filter(Boolean)
     .join(" · ");
   const payLines = doc.splitTextToSize(payText, 240) as string[];
-  doc.text(payLines.slice(0, 2), left, footerTop + 37);
+  // Configured bank transfer details (supports domestic India & international transfers)
+  const bankLines: string[] = [];
+  if (profile.bankEnabled) {
+    if (profile.bankAccountHolder) bankLines.push(`A/C Holder: ${profile.bankAccountHolder}`);
+    if (profile.bankName) bankLines.push(`Bank: ${profile.bankName}`);
+    if (profile.bankAccountNumber) {
+      bankLines.push(
+        `A/C No: ${profile.bankAccountNumber}${profile.bankAccountType ? ` (${profile.bankAccountType})` : ""}`,
+      );
+    }
+    if (profile.bankIfsc) bankLines.push(`IFSC: ${profile.bankIfsc}`);
+    if (profile.bankBranch) bankLines.push(`Branch: ${profile.bankBranch}`);
+    if (profile.bankIban) bankLines.push(`IBAN: ${profile.bankIban}`);
+    if (profile.bankSwift) bankLines.push(`SWIFT/BIC: ${profile.bankSwift}`);
+    if (profile.bankRoutingCode) bankLines.push(`Routing/Sort: ${profile.bankRoutingCode}`);
+    if (profile.bankAddress) bankLines.push(`Bank Addr: ${profile.bankAddress}`);
+  }
+  const combinedPayLines = [...bankLines, ...payLines.slice(0, 2)].slice(0, 6);
+  doc.text(combinedPayLines, left, footerTop + 37);
 
-  // Dynamic UPI Payment QR for unpaid / partially paid invoices (omitted when fully paid)
+  // Dynamic UPI Payment QR for unpaid / partially paid INR invoices (omitted for non-INR or paid/returned)
   const upiUri = getInvoiceUpiUri(profile, tx);
   if (upiUri) {
     try {
       const qrDataUrl = await generateUpiQrDataUrl(upiUri);
-      const qrSize = 72;
-      const qrX = 330;
-      const qrY = footerTop + 14;
+      const qrSize = 68;
+      const qrX = 332;
+      const qrY = footerTop + 10;
       doc.addImage(qrDataUrl, "PNG", qrX, qrY, qrSize, qrSize);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
+      doc.setFontSize(7);
       doc.setTextColor(29, 29, 31);
-      doc.text("SCAN TO PAY (UPI)", qrX + qrSize / 2, qrY + qrSize + 9, { align: "center" });
+      doc.text("SCAN TO PAY (UPI)", qrX + qrSize / 2, qrY + qrSize + 8, { align: "center" });
+      let captionY = qrY + qrSize + 15;
       if (profile.showUpiId !== false && profile.upiId) {
         doc.setFont("helvetica", "normal");
-        doc.setFontSize(7);
+        doc.setFontSize(6.5);
         doc.setTextColor(92, 92, 96);
-        doc.text(profile.upiId.trim(), qrX + qrSize / 2, qrY + qrSize + 18, { align: "center" });
+        doc.text(profile.upiId.trim(), qrX + qrSize / 2, captionY, { align: "center" });
+        captionY += 7;
       }
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6);
+      doc.setTextColor(138, 138, 142);
+      doc.text("Powered by Folio", qrX + qrSize / 2, captionY, { align: "center" });
     } catch {
       // Ignore QR render errors without failing invoice PDF generation
     }
@@ -421,10 +445,17 @@ export async function buildInvoicePDF(
     doc.text("PAID IN FULL", 366, footerTop + 42, { align: "center" });
   }
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.setTextColor(29, 29, 31);
-  doc.text(`Thank you for choosing ${profile.name}.`, left, footerTop + 72);
+  if (profile.thankYouEnabled !== false) {
+    const safeBizName = profile.name?.trim() || "our business";
+    const thankYouText =
+      profile.thankYouMessage?.trim() ||
+      `Thank you for choosing ${safeBizName}. We truly appreciate your business.`;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(29, 29, 31);
+    const wrappedThank = doc.splitTextToSize(thankYouText, 275) as string[];
+    doc.text(wrappedThank.slice(0, 2), left, footerTop + 92);
+  }
 
   const footerMeta = [brand.instagram, brand.phone, brand.address]
     .filter(Boolean)

@@ -34,11 +34,27 @@ export type BusinessProfile = {
   instagram?: string;
   paymentDetails?: string;
   /** Optional customer invoice UPI payment details (separate from Dodo billing). */
+  country?: string;
   upiId?: string;
   upiPayeeName?: string;
   upiQrEnabled?: boolean;
   showUpiId?: boolean;
   paymentInstructions?: string;
+  /** Optional bank transfer details (supports domestic India & international transfers). */
+  bankEnabled?: boolean;
+  bankAccountHolder?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountType?: string;
+  bankIfsc?: string;
+  bankBranch?: string;
+  bankSwift?: string;
+  bankIban?: string;
+  bankRoutingCode?: string;
+  bankAddress?: string;
+  /** Optional business-branded thank-you message at the bottom of invoices. */
+  thankYouEnabled?: boolean;
+  thankYouMessage?: string;
   logoDataUrl?: string;
   signatureDataUrl?: string;
   updatedAt: string;

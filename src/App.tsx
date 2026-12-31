@@ -1962,6 +1962,7 @@ export function App() {
                   onSignOut={signOut}
                   onRestoreBooks={restoreBooks}
                   onOpenComposer={openComposer}
+                  onSaveBook={commitBook}
                   onOpenTrash={() => setShowTrash(true)}
                   onPinUpdated={(next) => {
                     setPinRecord(next);

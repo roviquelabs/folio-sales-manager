@@ -46,11 +46,16 @@ export function buildUpiPaymentUri(options: {
   );
 }
 
+export function isCurrencyUpiCompatible(currency?: string): boolean {
+  return String(currency || "INR").trim().toUpperCase() === "INR";
+}
+
 export function getInvoiceUpiUri(
   profile: BusinessProfile,
   tx: Transaction,
 ): string | null {
   if (!profile.upiQrEnabled) return null;
+  if (!isCurrencyUpiCompatible(profile.currency)) return null;
   if (tx.type !== "Sale" || tx.status === "Returned") return null;
   const dueMinor = Math.max(0, tx.totalMinor - tx.paidMinor);
   if (dueMinor <= 0) return null;

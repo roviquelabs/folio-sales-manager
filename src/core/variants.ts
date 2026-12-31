@@ -169,7 +169,11 @@ export function groupProductsByParent(
   visibleProducts?: Product[],
 ): ProductGroup[] {
   const activeAll = allProducts.filter((p) => !p.archived);
-  const visibleSet = new Set((visibleProducts ?? activeAll).map((p) => p.id));
+  const orderedVisible = visibleProducts ?? activeAll;
+  const visibleRank = new Map<string, number>();
+  for (let i = 0; i < orderedVisible.length; i += 1) {
+    visibleRank.set(orderedVisible[i].id, i);
+  }
 
   const siblingsByKey = new Map<string, Product[]>();
   for (const p of activeAll) {
@@ -179,9 +183,25 @@ export function groupProductsByParent(
     siblingsByKey.set(key, list);
   }
 
+  // Order groups strictly by the first appearance of any visible member in orderedVisible,
+  // preserving caller-supplied sort order (A-Z, Z-A, stock, value, date, etc.).
+  const orderedKeys: string[] = [];
+  const seenKeys = new Set<string>();
+  for (const p of orderedVisible) {
+    if (p.archived) continue;
+    const key = p.parentProductId || p.id;
+    if (!seenKeys.has(key) && siblingsByKey.has(key)) {
+      seenKeys.add(key);
+      orderedKeys.push(key);
+    }
+  }
+
   const groups: ProductGroup[] = [];
-  for (const [key, allSiblings] of siblingsByKey.entries()) {
-    const shown = allSiblings.filter((p) => visibleSet.has(p.id));
+  for (const key of orderedKeys) {
+    const allSiblings = siblingsByKey.get(key)!;
+    const shown = allSiblings
+      .filter((p) => visibleRank.has(p.id))
+      .sort((a, b) => (visibleRank.get(a.id) ?? 0) - (visibleRank.get(b.id) ?? 0));
     if (!shown.length) continue;
 
     let totalStock = 0;

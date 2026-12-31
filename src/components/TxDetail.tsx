@@ -605,6 +605,33 @@ export function TxDetail({
           <small className="muted" style={{ fontSize: 11 }}>
             Scanning does not auto-mark paid. Record payment below after verifying receipt.
           </small>
+          <small className="muted" style={{ fontSize: 10.5, opacity: 0.72 }}>
+            Powered by Folio
+          </small>
+        </div>
+      )}
+      {profile.bankEnabled && (profile.bankAccountNumber || profile.bankIban || profile.bankName) && tx.type === "Sale" && (
+        <div
+          className="surface stack"
+          style={{ padding: "12px 14px", borderRadius: 12, gap: 4, fontSize: 12.5 }}
+        >
+          <strong style={{ fontSize: 13 }}>Bank transfer details</strong>
+          {profile.bankAccountHolder && <span className="muted">Holder: {profile.bankAccountHolder}</span>}
+          {profile.bankName && <span className="muted">Bank: {profile.bankName}</span>}
+          {profile.bankAccountNumber && (
+            <span className="muted">
+              A/C: {profile.bankAccountNumber}{profile.bankAccountType ? ` (${profile.bankAccountType})` : ""}
+            </span>
+          )}
+          {profile.bankIfsc && <span className="muted">IFSC: {profile.bankIfsc}</span>}
+          {profile.bankBranch && <span className="muted">Branch: {profile.bankBranch}</span>}
+          {profile.bankIban && <span className="muted">IBAN: {profile.bankIban}</span>}
+          {profile.bankSwift && <span className="muted">SWIFT/BIC: {profile.bankSwift}</span>}
+          {profile.bankRoutingCode && <span className="muted">Routing/Sort: {profile.bankRoutingCode}</span>}
+          {profile.bankAddress && <span className="muted">Address: {profile.bankAddress}</span>}
+          {profile.paymentInstructions && (
+            <small className="muted" style={{ marginTop: 2 }}>{profile.paymentInstructions}</small>
+          )}
         </div>
       )}
       {tx.type === "Sale" && tx.status !== "Returned" && dueMinor <= 0 && (

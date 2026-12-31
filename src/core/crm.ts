@@ -3,7 +3,19 @@ import type { LedgerBook, Transaction } from "./types.ts";
 
 export type CustomerSegment = "VIP" | "Regular" | "New" | "Inactive";
 export type CustomerFilter = "All" | CustomerSegment | "Due";
-export type CustomerSort = "highest_spend" | "most_frequent" | "highest_due" | "recent";
+export type CustomerSort =
+  | "highest_spend"
+  | "most_frequent"
+  | "highest_due"
+  | "recent"
+  | "oldest"
+  | "name_asc"
+  | "name_desc";
+
+const customerCollator = new Intl.Collator(undefined, {
+  sensitivity: "base",
+  numeric: true,
+});
 
 export type CustomerTimelineEvent = {
   id: string;
@@ -177,6 +189,25 @@ export function sortAndFilterCustomers(
   return [...filtered].sort((a, b) => {
     const ca = crmMap.get(a.key);
     const cb = crmMap.get(b.key);
+    if (sort === "name_asc") {
+      const na = String(a.name || "").trim();
+      const nb = String(b.name || "").trim();
+      if (!na && !nb) return 0;
+      if (!na) return 1;
+      if (!nb) return -1;
+      return customerCollator.compare(na, nb) || b.totalBilledMinor - a.totalBilledMinor;
+    }
+    if (sort === "name_desc") {
+      const na = String(a.name || "").trim();
+      const nb = String(b.name || "").trim();
+      if (!na && !nb) return 0;
+      if (!na) return 1;
+      if (!nb) return -1;
+      return customerCollator.compare(nb, na) || b.totalBilledMinor - a.totalBilledMinor;
+    }
+    if (sort === "oldest") {
+      return String(ca?.firstSaleDate || "9999-99-99").localeCompare(String(cb?.firstSaleDate || "9999-99-99"));
+    }
     if (sort === "most_frequent") return b.orderCount - a.orderCount || b.totalBilledMinor - a.totalBilledMinor;
     if (sort === "highest_due") return b.balanceDueMinor - a.balanceDueMinor || b.totalBilledMinor - a.totalBilledMinor;
     if (sort === "recent") return String(cb?.lastSaleDate || "").localeCompare(String(ca?.lastSaleDate || ""));
