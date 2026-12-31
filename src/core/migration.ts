@@ -154,7 +154,7 @@ function parseNumberListFromNote(note?: string): string[] {
 }
 
 export function extractNumberSequence(number: string): { prefix: string; seq: number } | null {
-  const m = /^([A-Z]+)-(\d+)$/i.exec(number.trim());
+  const m = /^([A-Z]+(?:-[A-Z0-9]+)?)-(\d+)$/i.exec(number.trim());
   if (!m) return null;
   return { prefix: m[1].toUpperCase(), seq: Number(m[2]) };
 }

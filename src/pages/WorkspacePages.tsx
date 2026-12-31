@@ -60,6 +60,7 @@ import {
 } from "../core/variants.ts";
 import {
   computeCustomerLedgers,
+  findDuplicateInvoiceNumbers,
   getPartyCustomerCode,
   isCustomerKind,
   orderProfitMinor,
@@ -119,11 +120,13 @@ const TxRow = memo(function TxRow({
   currency,
   onSelect,
   staffMode = false,
+  isDuplicateNumber = false,
 }: {
   tx: Transaction;
   currency: string;
   onSelect: (tx: Transaction) => void;
   staffMode?: boolean;
+  isDuplicateNumber?: boolean;
 }) {
   const profit = !staffMode && tx.type === "Sale" && tx.status !== "Returned" ? orderProfitMinor(tx) : null;
   return (
@@ -154,11 +157,18 @@ const TxRow = memo(function TxRow({
         >
           {tx.number} · {tx.partyName || tx.category || tx.type}
         </strong>
-        <small className="muted" style={{ fontSize: 12 }}>
-          {tx.date}
-          {tx.channel ? ` · ${tx.channel}` : ""}
-          {tx.orderRef ? ` #${tx.orderRef}` : ""}
-          {tx.status !== "Paid" ? ` · ${tx.status}` : ""}
+        <small className="muted" style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <span>
+            {tx.date}
+            {tx.channel ? ` · ${tx.channel}` : ""}
+            {tx.orderRef ? ` #${tx.orderRef}` : ""}
+            {tx.status !== "Paid" ? ` · ${tx.status}` : ""}
+          </span>
+          {isDuplicateNumber && (
+            <span className="badge warn" style={{ fontSize: 10.5, padding: "1px 6px" }}>
+              Duplicate
+            </span>
+          )}
         </small>
       </span>
       <span
@@ -1545,6 +1555,12 @@ export const SalesPage = memo(function SalesPage({
                         tx={tx}
                         currency={book.profile.currency}
                         onSelect={onSelectTx}
+                        isDuplicateNumber={Boolean(
+                          tx.number &&
+                            findDuplicateInvoiceNumbers(book.transactions).has(
+                              tx.number.trim().toUpperCase(),
+                            ),
+                        )}
                       />
                     </SwipeToDelete>
                   ))}

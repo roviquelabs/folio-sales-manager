@@ -1,5 +1,5 @@
 import { newId, todayISO } from "./money.ts";
-import { computeV2Balances, seedCountersFromBook } from "./migration.ts";
+import { computeV2Balances, extractNumberSequence, seedCountersFromBook } from "./migration.ts";
 import {
   CURRENT_BOOK_VERSION,
   TRASH_RETENTION_DAYS,
@@ -102,6 +102,21 @@ export function computeLines(lines: OrderLine[], taxEnabled: boolean) {
   return { subtotalMinor, taxMinor, cogsMinor };
 }
 
+export function findDuplicateInvoiceNumbers(transactions: Transaction[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const t of transactions) {
+    if (t.type !== "Sale" && t.type !== "Order") continue;
+    const norm = t.number?.trim().toUpperCase();
+    if (!norm) continue;
+    counts.set(norm, (counts.get(norm) || 0) + 1);
+  }
+  const dups = new Set<string>();
+  for (const [num, count] of counts.entries()) {
+    if (count > 1) dups.add(num);
+  }
+  return dups;
+}
+
 export function allocateNumber(
   book: LedgerBook,
   prefix: string,
@@ -114,12 +129,33 @@ export function allocateNumber(
     .slice(0, 6);
   const counterKey = cleanCode ? `${key}-${cleanCode}` : key;
   const counters = seedCountersFromBook(book);
-  const next = (counters[counterKey] || 0) + 1;
+
+  const existing = new Set<string>();
+  for (const t of book.transactions) {
+    if (t.number) existing.add(t.number.trim().toUpperCase());
+  }
+  for (const e of book.trash || []) {
+    if (e.kind === "transaction") {
+      if (e.transaction.number) existing.add(e.transaction.number.trim().toUpperCase());
+      for (const rp of e.relatedPayments || []) {
+        if (rp.number) existing.add(rp.number.trim().toUpperCase());
+      }
+    }
+  }
+
+  let next = (counters[counterKey] || 0) + 1;
+  let candidate = cleanCode
+    ? `${key}-${cleanCode}-${String(next).padStart(4, "0")}`
+    : `${key}-${String(next).padStart(4, "0")}`;
+  while (existing.has(candidate.toUpperCase())) {
+    next += 1;
+    candidate = cleanCode
+      ? `${key}-${cleanCode}-${String(next).padStart(4, "0")}`
+      : `${key}-${String(next).padStart(4, "0")}`;
+  }
   counters[counterKey] = next;
   return {
-    number: cleanCode
-      ? `${key}-${cleanCode}-${String(next).padStart(4, "0")}`
-      : `${key}-${String(next).padStart(4, "0")}`,
+    number: candidate,
     counters,
   };
 }
@@ -1544,12 +1580,37 @@ export function recordExpense(
 
 export function updateSaleOrOrder(
   book: LedgerBook,
-  input: Parameters<typeof recordSaleOrOrder>[1] & { id: string },
+  input: Parameters<typeof recordSaleOrOrder>[1] & {
+    id: string;
+    manualInvoiceNumber?: string;
+    allowDuplicateNumber?: boolean;
+    syncSequenceToManual?: boolean;
+  },
 ): LedgerBook {
   const oldIdx = book.transactions.findIndex((t) => t.id === input.id);
   if (oldIdx < 0) throw Error("Record not found");
   const oldTx = book.transactions[oldIdx];
   const now = new Date().toISOString();
+
+  // Guarded manual invoice number edit: validate before mutating anything
+  let resolvedNumber = oldTx.number;
+  if (input.manualInvoiceNumber !== undefined) {
+    const trimmed = input.manualInvoiceNumber.trim();
+    if (!trimmed) {
+      throw Error("Invoice number cannot be empty");
+    }
+    const norm = trimmed.toUpperCase();
+    const isDuplicate = book.transactions.some(
+      (t) =>
+        t.id !== input.id &&
+        (t.type === "Sale" || t.type === "Order") &&
+        t.number?.trim().toUpperCase() === norm,
+    );
+    if (isDuplicate && !input.allowDuplicateNumber) {
+      throw Error(`Duplicate invoice number "${trimmed}" already exists`);
+    }
+    resolvedNumber = trimmed;
+  }
 
   // Temporarily reverse old sale stock deduction before applying edited lines
   const reversedProducts = book.products.map((p) => {
@@ -1573,7 +1634,7 @@ export function updateSaleOrOrder(
   const next = recordSaleOrOrder(baseBook, {
     ...input,
     type: oldTx.status === "Returned" ? "Sale" : input.type,
-    existingNumber: oldTx.number,
+    existingNumber: resolvedNumber,
   });
   const createdIdx = next.transactions.findIndex(
     (t) => t.type === "Sale" || t.type === "Order",
@@ -1583,7 +1644,7 @@ export function updateSaleOrOrder(
   const updatedTx: Transaction = {
     ...createdTx,
     id: oldTx.id,
-    number: oldTx.number,
+    number: resolvedNumber,
     createdAt: oldTx.createdAt,
     refTxId: oldTx.refTxId,
     status: oldTx.status === "Returned" ? "Returned" : createdTx.status,
@@ -1593,11 +1654,21 @@ export function updateSaleOrOrder(
   const existingPos = Math.min(oldIdx, transactions.length);
   transactions.splice(existingPos, 0, updatedTx);
 
+  // Never decrement sequence counter; only advance if explicitly confirmed for a higher manual number
+  const nextCounters = seedCountersFromBook(book);
+  if (input.syncSequenceToManual && input.manualInvoiceNumber !== undefined) {
+    const parsed = extractNumberSequence(resolvedNumber);
+    if (parsed && parsed.seq > (nextCounters[parsed.prefix] || 0)) {
+      nextCounters[parsed.prefix] = parsed.seq;
+    }
+  }
+
   return {
     ...next,
     rev: book.rev + 1,
     updatedAt: now,
     transactions,
+    counters: nextCounters,
   };
 }
 

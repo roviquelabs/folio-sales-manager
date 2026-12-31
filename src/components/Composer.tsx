@@ -127,6 +127,9 @@ export function Composer({
     account: Wallet;
     paidMinor: number;
     note?: string;
+    manualInvoiceNumber?: string;
+    allowDuplicateNumber?: boolean;
+    syncSequenceToManual?: boolean;
   }) => Promise<void>;
   onSavePurchase: (input: {
     id?: string;
@@ -356,6 +359,10 @@ export function Composer({
   >("Wholesaler");
   const [supplierPhone, setSupplierPhone] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
+  const [invoiceNumberInput, setInvoiceNumberInput] = useState(editTx?.number || "");
+  const [invoiceNumberUnlocked, setInvoiceNumberUnlocked] = useState(false);
+  const [allowDuplicateInvoice, setAllowDuplicateInvoice] = useState(false);
+  const [syncSeqToManual, setSyncSeqToManual] = useState(false);
   const [customerMode, setCustomerMode] = useState<"existing" | "new">(() =>
     initialParty || (editTx && editTx.partyName && editTx.partyName !== "Walk-in")
       ? "existing"
@@ -823,6 +830,16 @@ export function Composer({
             : paymentMode === "Paid"
               ? liveTotalMinor
               : toMinor(paidInput || "0");
+        const manualNumTrimmed = invoiceNumberInput.trim();
+        const manualChanged =
+          Boolean(editTx) &&
+          invoiceNumberUnlocked &&
+          manualNumTrimmed !== (editTx?.number || "");
+        if (editTx && invoiceNumberUnlocked && !manualNumTrimmed) {
+          setErr("Invoice number cannot be empty");
+          setBusy(false);
+          return;
+        }
         await onSaveSale({
           id: editTx?.id || undefined,
           date,
@@ -833,6 +850,9 @@ export function Composer({
           customerName: cleanCustName || undefined,
           customerPhone: customerPhone.trim() || undefined,
           lines,
+          manualInvoiceNumber: manualChanged ? manualNumTrimmed : undefined,
+          allowDuplicateNumber: manualChanged ? allowDuplicateInvoice : undefined,
+          syncSequenceToManual: manualChanged ? syncSeqToManual : undefined,
           shippingChargedMinor: toMinor(shipping || "0"),
           courierCostMinor: toMinor(courier || "0"),
           commissionMinor: toMinor(commission || "0"),
@@ -2091,6 +2111,124 @@ export function Composer({
 
             {mode !== "Purchase" && (
               <>
+                {isEditingTx && editTx && (
+                  <div
+                    className="surface stack full"
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: "var(--subtle)",
+                      gap: 8,
+                    }}
+                  >
+                    <div className="between" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                        <small className="muted" style={{ fontSize: 11.5 }}>
+                          Invoice number
+                        </small>
+                        {!invoiceNumberUnlocked ? (
+                          <strong
+                            style={{
+                              fontSize: 13.5,
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            {invoiceNumberInput || editTx.number}
+                          </strong>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => {
+                          if (invoiceNumberUnlocked && !invoiceNumberInput.trim()) {
+                            setInvoiceNumberInput(editTx.number);
+                          }
+                          setInvoiceNumberUnlocked((v) => !v);
+                          setAllowDuplicateInvoice(false);
+                        }}
+                      >
+                        {invoiceNumberUnlocked ? "Lock" : "Edit"}
+                      </button>
+                    </div>
+                    {invoiceNumberUnlocked && (() => {
+                      const trimmed = invoiceNumberInput.trim();
+                      const isEmpty = !trimmed;
+                      const isDup =
+                        !isEmpty &&
+                        book.transactions.some(
+                          (t) =>
+                            t.id !== editTx.id &&
+                            (t.type === "Sale" || t.type === "Order") &&
+                            t.number?.trim().toUpperCase() === trimmed.toUpperCase(),
+                        );
+                      const numMatch = /^([A-Z]+(?:-[A-Z0-9]+)?)-(\d+)$/i.exec(trimmed);
+                      const currentSeq = numMatch
+                        ? book.counters?.[numMatch[1].toUpperCase()] || 0
+                        : 0;
+                      const isHigherSeq = Boolean(numMatch && Number(numMatch[2]) > currentSeq);
+                      return (
+                        <div className="stack" style={{ gap: 6 }}>
+                          <input
+                            aria-label="Manual invoice number"
+                            value={invoiceNumberInput}
+                            onChange={(e) => {
+                              setInvoiceNumberInput(e.target.value);
+                              setAllowDuplicateInvoice(false);
+                            }}
+                            placeholder={editTx.number}
+                          />
+                          {isEmpty && (
+                            <small style={{ color: "var(--red)", fontSize: 12 }}>
+                              Invoice number cannot be empty.
+                            </small>
+                          )}
+                          {isDup && (
+                            <div className="stack" style={{ gap: 4 }}>
+                              <small style={{ color: "var(--amber)", fontSize: 12, fontWeight: 600 }}>
+                                Duplicate: another record already uses &ldquo;{trimmed}&rdquo;.
+                              </small>
+                              <label
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 8,
+                                  fontSize: 12,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={allowDuplicateInvoice}
+                                  onChange={(e) => setAllowDuplicateInvoice(e.target.checked)}
+                                />
+                                Save anyway (allow duplicate number)
+                              </label>
+                            </div>
+                          )}
+                          {isHigherSeq && (
+                            <label
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 8,
+                                fontSize: 12,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={syncSeqToManual}
+                                onChange={(e) => setSyncSeqToManual(e.target.checked)}
+                              />
+                              Advance next auto-sequence to {trimmed}
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
                 <label className="field">
                   Sales channel
                   <select
