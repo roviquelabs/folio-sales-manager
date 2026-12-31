@@ -3330,6 +3330,63 @@ html.dark .brand-wordmark .logo-light {
   background: var(--subtle);
 }
 
+/* Color-coded payment status badges & due-balance indicators */
+.row-item.pay-partial {
+  border-left: 3px solid rgba(234, 179, 8, 0.85);
+}
+.row-item.pay-credit {
+  border-left: 3px solid rgba(239, 68, 68, 0.85);
+}
+.pay-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.pay-pill.partial {
+  background: rgba(234, 179, 8, 0.14);
+  color: #a16207;
+  border: 1px solid rgba(234, 179, 8, 0.35);
+}
+.dark .pay-pill.partial {
+  color: #facc15;
+}
+.pay-pill.credit {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+.dark .pay-pill.credit {
+  color: #f87171;
+}
+.pay-pill.paid {
+  background: rgba(34, 197, 94, 0.1);
+  color: var(--green);
+  border: 1px solid rgba(34, 197, 94, 0.22);
+}
+.due-text {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.due-text.partial {
+  color: #a16207;
+}
+.dark .due-text.partial {
+  color: #facc15;
+}
+.due-text.credit {
+  color: #b91c1c;
+}
+.dark .due-text.credit {
+  color: #f87171;
+}
+
 /* Non-blocking Low-Stock / Out-of-Stock alert toast */
 .low-stock-toast {
   position: fixed;

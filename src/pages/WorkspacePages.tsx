@@ -130,10 +130,17 @@ const TxRow = memo(function TxRow({
   isDuplicateNumber?: boolean;
 }) {
   const profit = !staffMode && tx.type === "Sale" && tx.status !== "Returned" ? orderProfitMinor(tx) : null;
+  const isSaleOrOrder = (tx.type === "Sale" || tx.type === "Order") && tx.status !== "Returned";
+  const balanceDueMinor = isSaleOrOrder ? Math.max(0, tx.totalMinor - tx.paidMinor) : 0;
+  const isPartial = isSaleOrOrder && balanceDueMinor > 0 && tx.paidMinor > 0;
+  const isCredit = isSaleOrOrder && balanceDueMinor > 0 && tx.paidMinor <= 0;
+  const isPaid = isSaleOrOrder && balanceDueMinor === 0 && tx.status === "Paid";
+  const payClass = isPartial ? " pay-partial" : isCredit ? " pay-credit" : "";
+
   return (
     <button
       type="button"
-      className="row-item"
+      className={`row-item${payClass}`}
       onClick={() => onSelect(tx)}
     >
       <span className="row-icon">
@@ -147,7 +154,7 @@ const TxRow = memo(function TxRow({
           <ArrowDownLeft size={16} />
         )}
       </span>
-      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
         <strong
           style={{
             fontSize: 13.5,
@@ -158,13 +165,40 @@ const TxRow = memo(function TxRow({
         >
           {tx.number} · {tx.partyName || tx.category || tx.type}
         </strong>
-        <small className="muted" style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <small
+          className="muted"
+          style={{
+            fontSize: 12,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            flexWrap: "wrap",
+            minWidth: 0,
+          }}
+        >
           <span>
             {tx.date}
             {tx.channel ? ` · ${normalizeChannel(tx.channel)}` : ""}
             {tx.orderRef ? ` #${tx.orderRef}` : ""}
-            {tx.status !== "Paid" ? ` · ${tx.status}` : ""}
+            {!isSaleOrOrder && tx.status !== "Paid" ? ` · ${tx.status}` : ""}
           </span>
+          {isPartial && (
+            <>
+              <span className="pay-pill partial">Partial</span>
+              <span className="due-text partial" title={`Paid ${formatMoney(tx.paidMinor, currency)}`}>
+                Due {formatMoney(balanceDueMinor, currency)}
+              </span>
+            </>
+          )}
+          {isCredit && (
+            <>
+              <span className="pay-pill credit">Credit</span>
+              <span className="due-text credit">
+                Due {formatMoney(balanceDueMinor, currency)}
+              </span>
+            </>
+          )}
+          {isPaid && <span className="pay-pill paid">Paid</span>}
           {isDuplicateNumber && (
             <span className="badge warn" style={{ fontSize: 10.5, padding: "1px 6px" }}>
               Duplicate
@@ -179,9 +213,10 @@ const TxRow = memo(function TxRow({
           alignItems: "flex-end",
           gap: 2,
           flexShrink: 0,
+          textAlign: "right",
         }}
       >
-        <strong style={{ fontSize: 13.5 }}>
+        <strong style={{ fontSize: 13.5, fontVariantNumeric: "tabular-nums" }}>
           {formatMoney(tx.totalMinor, currency)}
         </strong>
         {profit !== null && (
@@ -189,6 +224,7 @@ const TxRow = memo(function TxRow({
             style={{
               fontSize: 11.5,
               fontWeight: 600,
+              fontVariantNumeric: "tabular-nums",
               color: profit >= 0 ? "var(--green)" : "var(--red)",
             }}
           >
