@@ -844,7 +844,8 @@ export function Composer({
   }
 
   return (
-    <form className="stack" onSubmit={handleSubmit}>
+    <form className="composer-form" onSubmit={handleSubmit}>
+      <div className="composer-scroll-body">
       {(mode === "Profile" || mode === "NewBusiness") && (
         <div className="form-grid">
           <label className="field full">
@@ -3140,14 +3141,9 @@ export function Composer({
           {err}
         </p>
       )}
+      </div>
 
-      <div
-        className="composer-sticky-footer"
-        style={{
-          flexWrap: "wrap",
-          gap: 10,
-        }}
-      >
+      <div className="composer-sticky-footer">
         <div>
           {((mode === "Product" && isEditingProduct && onDeleteProduct) ||
             ((mode === "Party" || mode === "Supplier") &&
