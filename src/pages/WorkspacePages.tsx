@@ -2503,7 +2503,9 @@ export const SettingsPage = memo(function SettingsPage({
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const [syncDataOpen, setSyncDataOpen] = useState(false);
+  const [openSection, setOpenSection] = useState<"sync" | "payment" | "security" | null>(null);
+  const syncDataOpen = openSection === "sync";
+  const securityOpen = openSection === "security";
   const [savedCopies, setSavedCopies] = useState<PreMigrationBackup[]>([]);
   const [restoreState, setRestoreState] = useState<"idle" | "checking" | "restored" | "none" | "error">("idle");
   const [restoreMsg, setRestoreMsg] = useState("");
@@ -2706,7 +2708,7 @@ export const SettingsPage = memo(function SettingsPage({
   }
 
   return (
-    <div className="stack" style={{ gap: 18 }}>
+    <div className="stack" style={{ gap: 14, maxWidth: 780 }}>
       {/* Business Profile */}
       <section className="surface between" style={{ flexWrap: "wrap" }}>
         <div>
@@ -2756,7 +2758,7 @@ export const SettingsPage = memo(function SettingsPage({
         <button
           type="button"
           aria-expanded={syncDataOpen}
-          onClick={() => setSyncDataOpen((v) => !v)}
+          onClick={() => setOpenSection((prev) => (prev === "sync" ? null : "sync"))}
           style={{
             display: "flex",
             alignItems: "center",
@@ -3102,6 +3104,8 @@ export const SettingsPage = memo(function SettingsPage({
           book={book}
           onSaveBook={onSaveBook}
           staffMode={staffMode}
+          expanded={openSection === "payment"}
+          onToggle={() => setOpenSection((prev) => (prev === "payment" ? null : "payment"))}
         />
       )}
 
@@ -3132,6 +3136,50 @@ export const SettingsPage = memo(function SettingsPage({
         </div>
       </section>
 
+      {/* Security & Privacy (Staff mode + App Lock PIN grouped cleanly) */}
+      <section className="surface stack" style={{ gap: securityOpen ? 12 : 0 }}>
+        <button
+          type="button"
+          aria-expanded={securityOpen}
+          onClick={() => setOpenSection((prev) => (prev === "security" ? null : "security"))}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            width: "100%",
+            border: 0,
+            background: "transparent",
+            padding: 0,
+            textAlign: "left",
+            cursor: "pointer",
+            minHeight: 40,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <span
+              className="row-icon"
+              style={{ background: "var(--accent-soft)", color: "var(--accent)", flexShrink: 0 }}
+            >
+              <Lock size={17} aria-hidden="true" />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ margin: 0, fontSize: 15.5 }}>Security &amp; Privacy</h3>
+              <small className="muted">
+                {pinRecord ? `${pinRecord.length}-digit PIN on` : "PIN off"}
+                {staffMode ? " · Staff mode on" : " · Staff mode & app lock"}
+              </small>
+            </div>
+          </div>
+          {securityOpen ? (
+            <ChevronDown size={16} className="muted" style={{ flexShrink: 0 }} />
+          ) : (
+            <ChevronRight size={16} className="muted" style={{ flexShrink: 0 }} />
+          )}
+        </button>
+
+        {securityOpen && (
+          <div className="stack" style={{ gap: 12, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
       {onToggleStaffMode && (
         <section className="surface stack" style={{ gap: 10 }}>
           <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
@@ -3523,6 +3571,9 @@ export const SettingsPage = memo(function SettingsPage({
                 Copy
               </button>
             </div>
+          </div>
+        )}
+      </section>
           </div>
         )}
       </section>

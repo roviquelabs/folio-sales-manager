@@ -19,10 +19,14 @@ export function PaymentDetailsSection({
   book,
   onSaveBook,
   staffMode = false,
+  expanded: expandedProp,
+  onToggle,
 }: {
   book: LedgerBook;
   onSaveBook: (next: LedgerBook) => Promise<void>;
   staffMode?: boolean;
+  expanded?: boolean;
+  onToggle?: () => void;
 }) {
   const p = book.profile;
   const [country, setCountry] = useState(
@@ -52,7 +56,12 @@ export function PaymentDetailsSection({
       `Thank you for choosing ${p.name || "our business"}. We truly appreciate your business.`,
   );
 
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const expanded = expandedProp ?? localExpanded;
+  const toggleExpanded = () => {
+    if (onToggle) onToggle();
+    else setLocalExpanded((v) => !v);
+  };
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -174,7 +183,7 @@ export function PaymentDetailsSection({
       <button
         type="button"
         aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={toggleExpanded}
         style={{
           display: "flex",
           alignItems: "center",
