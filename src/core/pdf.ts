@@ -445,6 +445,12 @@ export async function buildInvoicePDF(
     doc.text("PAID IN FULL", 366, footerTop + 42, { align: "center" });
   }
 
+  let footerLeftY = footerTop + 98;
+  if (combinedPayLines.length > 0) {
+    const payBottomY = footerTop + 37 + (combinedPayLines.length - 1) * 10.5;
+    footerLeftY = Math.max(footerLeftY, payBottomY + 14);
+  }
+
   if (profile.thankYouEnabled !== false) {
     const safeBizName = profile.name?.trim() || "our business";
     const thankYouText =
@@ -453,8 +459,9 @@ export async function buildInvoicePDF(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
     doc.setTextColor(29, 29, 31);
-    const wrappedThank = doc.splitTextToSize(thankYouText, 275) as string[];
-    doc.text(wrappedThank.slice(0, 2), left, footerTop + 92);
+    const wrappedThank = (doc.splitTextToSize(thankYouText, 275) as string[]).slice(0, 2);
+    doc.text(wrappedThank, left, footerLeftY);
+    footerLeftY += wrappedThank.length * 10.5 + 4;
   }
 
   const footerMeta = [brand.instagram, brand.phone, brand.address]
@@ -464,7 +471,8 @@ export async function buildInvoicePDF(
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(110, 110, 115);
-    doc.text(footerMeta, left, footerTop + 88);
+    const wrappedMeta = (doc.splitTextToSize(footerMeta, 275) as string[]).slice(0, 2);
+    doc.text(wrappedMeta, left, footerLeftY);
   }
 
   // Authority signature on bottom right (only drawn when uploaded; otherwise kept blank)
