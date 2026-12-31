@@ -1426,7 +1426,7 @@ export const SalesPage = memo(function SalesPage({
         </>
       ) : (
         <>
-          <div className="channel-scroll" style={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
+          <div className="channel-scroll">
             <SegmentedControl
               label="Filter channel"
               options={[
@@ -1712,7 +1712,7 @@ export const StockPage = memo(function StockPage({
             <span className="badge">{book.products.length}</span>
           </div>
           {book.products.length > 0 && (
-            <div className="strip" style={{ gap: 8, flexWrap: "wrap" }}>
+            <div className="strip" style={{ gap: 8, flexWrap: "wrap", minWidth: 0, width: "100%" }}>
               <SortSelect
                 sortKey="products.sort"
                 value={productSort}
@@ -1729,7 +1729,7 @@ export const StockPage = memo(function StockPage({
                   saveViewPref("products.view", next);
                 }}
               />
-              <label className="search-pill" style={{ width: "100%", maxWidth: 260, flex: "1 1 180px" }}>
+              <label className="search-pill" style={{ width: "100%", maxWidth: 260, flex: "1 1 180px", minWidth: 0 }}>
                 <Search size={14} style={{ color: "var(--ink-3)" }} />
                 <input
                   type="search"

@@ -2580,14 +2580,58 @@ export function Composer({
               </div>
             )}
 
-            <label className="field">
+            <div className="item-search-row">
               <input
                 placeholder="Search products or type new product name…"
                 aria-label="Add items"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-            </label>
+              {mode !== "Purchase" && (
+                <button
+                  type="button"
+                  className="quick-add-prod-btn"
+                  aria-label="Add new product"
+                  title="Add new product"
+                  onClick={() => {
+                    setQuickProdName(search.trim());
+                    setQuickProdVariant("");
+                    setQuickProdCost("");
+                    setQuickProdPrice("");
+                    setQuickProdStock("");
+                    setQuickProdErr("");
+                    setQuickProdOpen(true);
+                  }}
+                >
+                  <Plus size={18} strokeWidth={2.4} />
+                </button>
+              )}
+            </div>
+            {mode !== "Purchase" &&
+              search.trim().length > 0 &&
+              !filteredProducts.some(
+                (p) =>
+                  p.name.toLowerCase() === search.trim().toLowerCase() ||
+                  productDisplayName(p).toLowerCase() ===
+                    search.trim().toLowerCase(),
+              ) && (
+                <button
+                  type="button"
+                  className="inline-create-prod-row"
+                  onClick={() => {
+                    setQuickProdName(search.trim());
+                    setQuickProdVariant("");
+                    setQuickProdCost("");
+                    setQuickProdPrice("");
+                    setQuickProdStock("");
+                    setQuickProdErr("");
+                    setQuickProdOpen(true);
+                  }}
+                >
+                  <Plus size={15} style={{ flexShrink: 0 }} />
+                  <span>Create &ldquo;{search.trim()}&rdquo; as new product</span>
+                </button>
+              )}
             <HierarchicalVariantPicker
               allProducts={products}
               filteredProducts={filteredProducts}
@@ -2595,41 +2639,11 @@ export function Composer({
               isPurchase={mode === "Purchase"}
               onAddVariant={addLine}
               extraActions={
-                <>
-                  {mode !== "Purchase" &&
-                    (!filteredProducts.length ||
-                      (search.trim().length > 0 &&
-                        !filteredProducts.some(
-                          (p) =>
-                            p.name.toLowerCase() === search.trim().toLowerCase() ||
-                            productDisplayName(p).toLowerCase() ===
-                              search.trim().toLowerCase(),
-                        ))) && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-accent"
-                        onClick={() => {
-                          setQuickProdName(search.trim());
-                          setQuickProdVariant("");
-                          setQuickProdCost("");
-                          setQuickProdPrice("");
-                          setQuickProdStock("");
-                          setQuickProdErr("");
-                          setQuickProdOpen(true);
-                        }}
-                      >
-                        <Plus size={14} />
-                        {search.trim()
-                          ? `Add "${search.trim()}" as product`
-                          : "Add new product"}
-                      </button>
-                    )}
-                  {mode === "Purchase" && !filteredProducts.length && (
-                    <span className="muted">
-                      Use &quot;New raw material / item&quot; above or direct amount.
-                    </span>
-                  )}
-                </>
+                mode === "Purchase" && !filteredProducts.length ? (
+                  <span className="muted">
+                    Use &quot;New raw material / item&quot; above or direct amount.
+                  </span>
+                ) : undefined
               }
             />
 

@@ -27,9 +27,11 @@ export function SortSelect({
         fontSize: 12.5,
         color: "var(--muted)",
         whiteSpace: "nowrap",
+        minWidth: 0,
+        maxWidth: "100%",
       }}
     >
-      <ArrowUpDown size={13} aria-hidden="true" />
+      <ArrowUpDown size={13} aria-hidden="true" style={{ flexShrink: 0 }} />
       <span className="sr-only">{label}</span>
       <select
         className="input"
@@ -39,10 +41,11 @@ export function SortSelect({
         style={{
           height: 36,
           minHeight: 36,
-          padding: "0 10px",
+          padding: "0 30px 0 10px",
           fontSize: 12.5,
           width: "auto",
-          minWidth: 132,
+          minWidth: 126,
+          maxWidth: "100%",
           borderRadius: 10,
         }}
       >

@@ -561,7 +561,7 @@ export const PurchasesPage = memo(function PurchasesPage({
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
-        <div className="strip">
+        <div className="strip" style={{ flexWrap: "wrap", minWidth: 0 }}>
           <button
             type="button"
             className="btn btn-sm btn-primary"
@@ -573,9 +573,10 @@ export const PurchasesPage = memo(function PurchasesPage({
           <button
             type="button"
             className="btn btn-sm"
+            style={{ maxWidth: "100%", whiteSpace: "normal", textAlign: "left" }}
             onClick={() => onOpenComposer("Supplier")}
           >
-            <Plus size={14} />
+            <Plus size={14} style={{ flexShrink: 0 }} />
             Add Manufacturer / Wholesaler
           </button>
           {trashCount > 0 && (

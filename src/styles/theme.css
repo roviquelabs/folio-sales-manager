@@ -293,12 +293,16 @@ textarea:focus {
 }
 
 .channel-scroll {
+  position: relative;
   max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   border-radius: 999px;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
 }
 
 .channel-scroll::-webkit-scrollbar {
@@ -310,6 +314,7 @@ textarea:focus {
   width: max-content;
   min-width: 100%;
   gap: 2px;
+  padding-right: 28px;
 }
 
 .catalog-actions {
@@ -2201,12 +2206,15 @@ html.dark .brand-wordmark .logo-light {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .stack {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .strip {
@@ -2214,6 +2222,80 @@ html.dark .brand-wordmark .logo-light {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Quick-add product row inside Sale/Order composer */
+.item-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  width: 100%;
+}
+.item-search-row > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.quick-add-prod-btn {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: 0 2px 8px rgba(0, 122, 255, 0.28);
+  transition: transform var(--dur-fast) var(--spring), background-color var(--dur-fast) ease;
+}
+.quick-add-prod-btn:hover {
+  filter: brightness(1.06);
+}
+.quick-add-prod-btn:active {
+  transform: scale(0.94);
+}
+.inline-create-prod-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px dashed rgba(0, 122, 255, 0.45);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.inline-create-prod-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inline-create-prod-row:hover {
+  border-color: var(--accent);
+}
+@media (max-width: 900px) {
+  .quick-add-prod-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 /* Animations */
@@ -2863,7 +2945,7 @@ html.dark .brand-wordmark .logo-light {
 
 @media (max-height: 540px) and (max-width: 900px) {
   .mobile-dock {
-    bottom: 6px;
+    bottom: max(6px, env(safe-area-inset-bottom));
     padding: 4px;
   }
   .mobile-dock button {
