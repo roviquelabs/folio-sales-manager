@@ -857,11 +857,23 @@ html.dark .brand-wordmark .logo-light {
 .book-select {
   max-width: 200px;
   min-height: 36px !important;
-  padding: 5px 12px !important;
+  padding: 5px 30px 5px 12px !important;
   border-radius: 999px !important;
   font-size: 13px;
   font-weight: 600;
   border-color: var(--line) !important;
+  appearance: none;
+  -webkit-appearance: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235c5c60' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+}
+.dark .book-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b8b8be' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
 }
 
 .search-pill {
@@ -2407,10 +2419,11 @@ html.dark .brand-wordmark .logo-light {
     max-width: none;
     flex: 1 1 0;
     min-height: 40px !important;
-    padding: 5px 12px !important;
+    padding: 5px 30px 5px 12px !important;
     font-size: 13.5px;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .topbar-actions {
     margin-left: 0;

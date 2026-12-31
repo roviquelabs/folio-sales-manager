@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, Check, CreditCard, Globe, QrCode, Sparkles } from "lucide-react";
+import { Building2, Check, ChevronDown, ChevronRight, CreditCard, Globe, QrCode, Sparkles } from "lucide-react";
 import { isCurrencyUpiCompatible, isValidUpiId } from "../core/upi.ts";
 import type { BusinessProfile, LedgerBook } from "../core/types.ts";
 
@@ -52,6 +52,7 @@ export function PaymentDetailsSection({
       `Thank you for choosing ${p.name || "our business"}. We truly appreciate your business.`,
   );
 
+  const [expanded, setExpanded] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -163,22 +164,50 @@ export function PaymentDetailsSection({
     thankYouMessage.trim() ||
     `Thank you for choosing ${p.name || "our business"}. We truly appreciate your business.`;
 
+  const summaryParts = [
+    upiAllowed && upiQrEnabled && upiId.trim() ? "UPI on" : null,
+    bankEnabled && (bankAccountNumber.trim() || bankIban.trim() || bankName.trim()) ? "Bank transfer on" : null,
+  ].filter(Boolean);
+
   return (
-    <section className="surface stack" id="payment-details-settings" style={{ gap: 14 }}>
-      <div className="between" style={{ gap: 8, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span className="row-icon" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
+    <section className="surface stack" id="payment-details-settings" style={{ gap: expanded ? 14 : 0 }}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          width: "100%",
+          border: 0,
+          background: "transparent",
+          padding: 0,
+          textAlign: "left",
+          cursor: "pointer",
+          minHeight: 40,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <span className="row-icon" style={{ background: "var(--accent-soft)", color: "var(--accent)", flexShrink: 0 }}>
             <CreditCard size={17} aria-hidden="true" />
           </span>
-          <div>
-            <h3 style={{ margin: 0, fontSize: 16 }}>Payment details &amp; invoice branding</h3>
+          <div style={{ minWidth: 0 }}>
+            <h3 style={{ margin: 0, fontSize: 15.5 }}>Payment details</h3>
             <small className="muted">
-              Shown on PDF invoices and previews for {p.name}. Separate from Folio billing.
+              {summaryParts.length ? summaryParts.join(" · ") : "UPI, bank transfer & invoice thank-you note"}
             </small>
           </div>
         </div>
-        <span className="badge">{p.currency}</span>
-      </div>
+        <span className="strip" style={{ gap: 6, flexShrink: 0 }}>
+          <span className="badge">{p.currency}</span>
+          {expanded ? <ChevronDown size={16} className="muted" /> : <ChevronRight size={16} className="muted" />}
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="stack" style={{ gap: 14, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
 
       {/* Country / Region */}
       <label className="stack" style={{ gap: 4 }}>
@@ -400,6 +429,8 @@ export function PaymentDetailsSection({
           {saved ? "Saved" : busy ? "Saving…" : "Save payment details"}
         </button>
       </div>
+        </div>
+      )}
     </section>
   );
 }

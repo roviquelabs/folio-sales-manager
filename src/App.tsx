@@ -19,7 +19,6 @@ import {
   LogOut,
   Moon,
   Package,
-  Plus,
   Search,
   Settings,
   Shield,
@@ -1856,7 +1855,167 @@ export function App() {
                 </section>
               )}
               <Suspense fallback={<PageSkeleton />}>
-              {tab === "Home" ? (
+              {showMore ? (
+                <div className="stack" style={{ gap: 14 }}>
+                  <div className="between" style={{ gap: 10 }}>
+                    <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>More</h2>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setShowMore(false)}
+                    >
+                      Done
+                    </button>
+                  </div>
+
+                  <section className="surface" style={{ padding: 6 }}>
+                    <div className="row-list">
+                      {(
+                        [
+                          {
+                            id: "Money" as const,
+                            title: i18nValue.t("tab.Money"),
+                            sub: "Accounts, balances, expenses & transfers",
+                          },
+                          {
+                            id: "Settings" as const,
+                            title: i18nValue.t("tab.Settings"),
+                            sub: "Business profile, payment details, sync & security",
+                          },
+                          {
+                            id: "Support" as const,
+                            title: i18nValue.t("tab.Support"),
+                            sub: "Help Centre, bug reports & updates",
+                          },
+                          {
+                            id: "About" as const,
+                            title: i18nValue.t("tab.About"),
+                            sub: "About Folio & studio profile",
+                          },
+                        ] as const
+                      ).map((item) => {
+                        const active = tab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="row-item"
+                            style={{ background: active ? "var(--accent-soft)" : undefined }}
+                            onClick={() => {
+                              setShowMore(false);
+                              switchTab(item.id);
+                            }}
+                          >
+                            <span
+                              className="row-icon"
+                              style={{
+                                background: active ? "var(--accent)" : "var(--subtle)",
+                                color: active ? "#ffffff" : "var(--ink)",
+                              }}
+                            >
+                              <TabIcon tab={item.id} />
+                            </span>
+                            <span style={{ flex: 1, minWidth: 0 }}>
+                              <strong style={{ fontSize: 14.5, display: "block" }}>{item.title}</strong>
+                              <small className="muted" style={{ fontSize: 12.5 }}>{item.sub}</small>
+                            </span>
+                            {item.id === "Support" && hasUpdateAlert && (
+                              <span className="badge warn">Update</span>
+                            )}
+                            <ChevronRight size={16} style={{ color: "var(--ink-3)", flexShrink: 0 }} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section className="surface stack" style={{ gap: 10 }}>
+                    <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
+                      {entitlementState === "checking" ? (
+                        <span className="plan-pill">Checking plan…</span>
+                      ) : entitlementState === "error" ? (
+                        <span className="strip" style={{ gap: 6 }}>
+                          <span className="plan-pill is-error">Couldn&apos;t verify plan</span>
+                          <button type="button" className="plan-text-btn" onClick={() => void runEntitlementSync()}>
+                            Retry
+                          </button>
+                        </span>
+                      ) : subStatus.state === "active-lifetime" ? (
+                        <span className="plan-pill is-owner">{subRecord.isAdmin ? "Owner" : "Pro"}</span>
+                      ) : (
+                        <span className="strip" style={{ gap: 6 }}>
+                          <span className={`plan-pill${subStatus.state === "active-paid" ? " is-pro" : ""}`}>
+                            {subStatus.state === "active-paid"
+                              ? `Pro · ${subStatus.daysLeft}d`
+                              : `${subStatus.daysLeft}d trial`}
+                          </span>
+                          {subStatus.state === "active-trial" && (
+                            <button
+                              type="button"
+                              className="plan-text-btn"
+                              onClick={() => {
+                                setShowMore(false);
+                                setShowPlans(true);
+                              }}
+                            >
+                              Upgrade
+                            </button>
+                          )}
+                        </span>
+                      )}
+                      {Boolean(subRecord.isAdmin) && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setShowMore(false);
+                            setShowAdmin(true);
+                          }}
+                        >
+                          <Shield size={14} />
+                          Admin Portal
+                        </button>
+                      )}
+                    </div>
+                    <div className="strip" style={{ gap: 8, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setShowMore(false);
+                          setShowTrash(true);
+                        }}
+                      >
+                        <Trash2 size={14} />
+                        Trash{trashCount > 0 ? ` (${trashCount})` : ""}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setShowMore(false);
+                          setShowTour(true);
+                        }}
+                      >
+                        <Sparkles size={14} />
+                        Feature guide
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        style={{ marginLeft: "auto" }}
+                        onClick={() => {
+                          setShowMore(false);
+                          signOut();
+                        }}
+                      >
+                        <LogOut size={14} />
+                        Log out
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              ) : tab === "Home" ? (
                 <HomePage
                   book={book}
                   summary={summary}
@@ -2193,185 +2352,7 @@ export function App() {
           )}
         </button>
       </nav>
-
-      {showMore && (
-        <Sheet title="More" onClose={() => setShowMore(false)}>
-          <div className="stack" style={{ gap: 12 }}>
-            <div className="strip">
-              {(["Sale", "Purchase", "Product", "Expense"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`btn btn-sm${m === "Sale" ? " btn-primary" : ""}`}
-                  onClick={() => openComposer(m)}
-                >
-                  <Plus size={13} />
-                  {m}
-                </button>
-              ))}
-            </div>
-            <div className="row-list">
-              {(
-                [
-                  {
-                    id: "Money" as const,
-                    title: i18nValue.t("tab.Money"),
-                    sub: "Accounts, balances, expenses & cash flow",
-                  },
-                  {
-                    id: "Settings" as const,
-                    title: i18nValue.t("tab.Settings"),
-                    sub: "Currency, PIN lock, Drive sync & backups",
-                  },
-                  {
-                    id: "Support" as const,
-                    title: i18nValue.t("tab.Support"),
-                    sub: "Bug reports, APK/EXE downloads & updates",
-                  },
-                  {
-                    id: "About" as const,
-                    title: i18nValue.t("tab.About"),
-                    sub: "Rovique Labs, Kashif Khatri & studio profile",
-                  },
-                ] as const
-              ).map((item) => {
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="row-item"
-                    style={{
-                      background: active ? "var(--accent-soft)" : undefined,
-                    }}
-                    onClick={() => switchTab(item.id)}
-                  >
-                    <span
-                      className="row-icon"
-                      style={{
-                        background: active ? "var(--accent)" : "var(--subtle)",
-                        color: active ? "#ffffff" : "var(--ink)",
-                      }}
-                    >
-                      <TabIcon tab={item.id} />
-                    </span>
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <strong style={{ fontSize: 14, display: "block" }}>
-                        {item.title}
-                      </strong>
-                      <small className="muted" style={{ fontSize: 12 }}>
-                        {item.sub}
-                      </small>
-                    </span>
-                    {item.id === "Support" && hasUpdateAlert && (
-                      <span className="badge warn">Update</span>
-                    )}
-                    <ChevronRight
-                      size={16}
-                      style={{ color: "var(--ink-3)", flexShrink: 0 }}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              className="strip"
-              style={{
-                borderTop: "1px solid var(--line)",
-                paddingTop: 12,
-                justifyContent: "space-between",
-              }}
-            >
-              {entitlementState === "checking" ? (
-                <span className="plan-pill">Checking plan…</span>
-              ) : entitlementState === "error" ? (
-                <span className="strip" style={{ gap: 6 }}>
-                  <span className="plan-pill is-error">Couldn&apos;t verify plan</span>
-                  <button
-                    type="button"
-                    className="plan-text-btn"
-                    onClick={() => void runEntitlementSync()}
-                  >
-                    Retry
-                  </button>
-                </span>
-              ) : subStatus.state === "active-lifetime" ? (
-                <span className="plan-pill is-owner">
-                  {subRecord.isAdmin ? "Owner" : "Pro"}
-                </span>
-              ) : (
-                <span className="strip" style={{ gap: 6 }}>
-                  <span className={`plan-pill${subStatus.state === "active-paid" ? " is-pro" : ""}`}>
-                    {subStatus.state === "active-paid"
-                      ? `Pro · ${subStatus.daysLeft}d`
-                      : `${subStatus.daysLeft}d trial`}
-                  </span>
-                  {subStatus.state === "active-trial" && (
-                    <button
-                      type="button"
-                      className="plan-text-btn"
-                      onClick={() => {
-                        setShowMore(false);
-                        setShowPlans(true);
-                      }}
-                    >
-                      Upgrade
-                    </button>
-                  )}
-                </span>
-              )}
-              {Boolean(subRecord.isAdmin) && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => {
-                    setShowMore(false);
-                    setShowAdmin(true);
-                  }}
-                >
-                  <Shield size={14} />
-                  Admin Portal
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setShowMore(false);
-                  setShowTrash(true);
-                }}
-              >
-                <Trash2 size={14} />
-                Trash{trashCount > 0 ? ` (${trashCount})` : ""}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setShowMore(false);
-                  setShowTour(true);
-                }}
-              >
-                <Sparkles size={14} />
-                Feature guide
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                style={{ marginLeft: "auto" }}
-                onClick={() => {
-                  setShowMore(false);
-                  signOut();
-                }}
-              >
-                <LogOut size={14} />
-                Log out
-              </button>
-            </div>
-          </div>
-        </Sheet>
-      )}
+      {/* More is now a dedicated full-page view inside <main className="page-wrap"> */}
 
       {composer && (
         <Sheet
