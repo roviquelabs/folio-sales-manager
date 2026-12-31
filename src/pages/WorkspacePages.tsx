@@ -1577,7 +1577,6 @@ export const StockPage = memo(function StockPage({
   onOpenComposer,
   onOpenTrash,
   onEditProduct,
-  onAddVariant,
   onDeleteProduct,
   onSaveBook,
   staffMode = false,
@@ -1587,7 +1586,7 @@ export const StockPage = memo(function StockPage({
   onOpenComposer: (mode: ComposerMode) => void;
   onOpenTrash: () => void;
   onEditProduct: (p: Product) => void;
-  onAddVariant: (p: Product) => void;
+  onAddVariant?: (p: Product) => void;
   onDeleteProduct: (productId: string) => Promise<void>;
   onSaveBook?: (next: LedgerBook) => Promise<void>;
   staffMode?: boolean;
@@ -1904,17 +1903,6 @@ export const StockPage = memo(function StockPage({
                           <Plus size={14} />
                           Add purchase
                         </button>
-                        {!isChild && (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            title="Add another variant of this item"
-                            onClick={() => onAddVariant(p)}
-                          >
-                            <Plus size={13} />
-                            Variant
-                          </button>
-                        )}
                         <div className="catalog-actions-icons">
                           <button
                             type="button"
@@ -2038,15 +2026,6 @@ export const StockPage = memo(function StockPage({
                           Total {group.totalStock} {group.variants[0].unit}
                         </span>
                       </span>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        title="Add another variant"
-                        onClick={() => onAddVariant(group.variants[0])}
-                      >
-                        <Plus size={13} />
-                        Variant
-                      </button>
                     </div>
                     {isExpanded && group.variants.map((v) => renderProductRow(v, true))}
                   </div>

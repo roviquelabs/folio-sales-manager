@@ -61,6 +61,13 @@ import {
   isSetupChecklistDismissed,
   setSetupChecklistDismissed,
 } from "./core/helpContent.ts";
+import {
+  PRIMARY_MOBILE_TABS,
+  resolveSwipeDirection,
+  shouldIgnoreSwipeTarget,
+  stepPrimaryTab,
+  type PrimaryMobileTab,
+} from "./core/swipeNav.ts";
 import { formatMoney, todayISO } from "./core/money.ts";
 import { getOrCreateDeviceCode, resolveSyncConflict } from "./core/sync.ts";
 import { isActionBlockedInStaffMode, loadStaffMode, persistStaffMode } from "./core/staffMode.ts";
@@ -286,6 +293,7 @@ export function App() {
     isSetupChecklistDismissed(),
   );
   const [checklistShowWhenComplete, setChecklistShowWhenComplete] = useState(false);
+  const swipeStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const [activeId, setActiveId] = useState(
     () => localStorage.getItem("ledgerlyBookId") || "",
   );
@@ -1544,7 +1552,53 @@ export function App() {
           )}
         </header>
 
-        <main className="page-wrap">
+        <main
+          className="page-wrap"
+          onTouchStart={(e) => {
+            if (typeof window === "undefined" || window.innerWidth > 900) return;
+            if (composer || selectedTx || showTrash || showConflicts || showPlans || showTour) {
+              swipeStartRef.current = null;
+              return;
+            }
+            if (e.touches.length !== 1 || shouldIgnoreSwipeTarget(e.target)) {
+              swipeStartRef.current = null;
+              return;
+            }
+            const t = e.touches[0];
+            swipeStartRef.current = { x: t.clientX, y: t.clientY, at: Date.now() };
+          }}
+          onTouchCancel={() => {
+            swipeStartRef.current = null;
+          }}
+          onTouchEnd={(e) => {
+            const start = swipeStartRef.current;
+            swipeStartRef.current = null;
+            if (!start || !e.changedTouches.length) return;
+            if (typeof window === "undefined" || window.innerWidth > 900) return;
+            const t = e.changedTouches[0];
+            const dir = resolveSwipeDirection({
+              startX: start.x,
+              startY: start.y,
+              endX: t.clientX,
+              endY: t.clientY,
+              durationMs: Date.now() - start.at,
+            });
+            if (dir === 0) return;
+            const current: PrimaryMobileTab = showMore
+              ? "More"
+              : (PRIMARY_MOBILE_TABS as readonly string[]).includes(tab)
+                ? (tab as PrimaryMobileTab)
+                : "Home";
+            const next = stepPrimaryTab(current, dir);
+            if (next === current) return;
+            if (next === "More") {
+              setShowMore(true);
+            } else {
+              setShowMore(false);
+              startTransition(() => setTab(next));
+            }
+          }}
+        >
           {showUpdateBanner && (
             <div className="info-banner" role="status">
               <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -2358,6 +2412,17 @@ export function App() {
               staffMode={staffMode}
               book={composer === "NewBusiness" ? undefined : book}
               editProduct={editingProduct}
+              onAddVariant={(p) => {
+                setEditingProduct({
+                  ...p,
+                  id: "",
+                  variant: "",
+                  sku: "",
+                  stock: 0,
+                  minStock: 0,
+                });
+                setComposer("Product");
+              }}
               editParty={editingParty}
               editTx={editingTx}
               defaultPartyId={supplierPartyId}

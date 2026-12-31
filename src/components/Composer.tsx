@@ -94,6 +94,7 @@ export function Composer({
   onSaveProduct,
   onSaveProductVariants,
   onDeleteProduct,
+  onAddVariant,
   onSaveParty,
   onDeleteParty,
   onSaveProfile,
@@ -177,6 +178,7 @@ export function Composer({
     }>;
   }) => Promise<void>;
   onDeleteProduct?: (productId: string) => Promise<void>;
+  onAddVariant?: (product: Product) => void;
   onSaveParty: (input: {
     id?: string;
     customerCode?: string;
@@ -1198,6 +1200,24 @@ export function Composer({
             </label>
           </div>
 
+          {isEditingProduct && editProduct && onAddVariant && (
+            <div className="between" style={{ gap: 8, padding: "8px 12px", borderRadius: 12, border: "1px solid var(--line)" }}>
+              <div>
+                <strong style={{ fontSize: 13.5 }}>Variants</strong>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  Add another option (SKU, price, stock) under {editProduct.name}.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onAddVariant(editProduct)}
+              >
+                <Plus size={14} />
+                Add variant
+              </button>
+            </div>
+          )}
           {!isEditingProduct && onSaveProductVariants && (
             <div
               className="between"
