@@ -2113,50 +2113,6 @@ export function App() {
         </main>
       </div>
 
-      {!showMore &&
-        !composer &&
-        !selectedTx &&
-        !showTrash &&
-        !showConflicts &&
-        !showPlans &&
-        !showTour &&
-        (tab === "Home" || tab === "Sales" || tab === "Purchases" || tab === "Stock" || tab === "Money") && (
-          <button
-            type="button"
-            className="mobile-fab"
-            aria-label={
-              tab === "Purchases"
-                ? "New purchase"
-                : tab === "Stock"
-                  ? "Add item"
-                  : tab === "Money"
-                    ? "Add expense"
-                    : "New sale"
-            }
-            onClick={() =>
-              openComposer(
-                tab === "Purchases"
-                  ? "Purchase"
-                  : tab === "Stock"
-                    ? "Product"
-                    : tab === "Money"
-                      ? "Expense"
-                      : "Sale",
-              )
-            }
-          >
-            <Plus size={18} />
-            <span>
-              {tab === "Purchases"
-                ? "Purchase"
-                : tab === "Stock"
-                  ? "Item"
-                  : tab === "Money"
-                    ? "Expense"
-                    : "Sale"}
-            </span>
-          </button>
-        )}
 
       <nav className="mobile-dock" aria-label="Mobile navigation">
         {MOBILE_PRIMARY_TABS.map((t) => (

@@ -598,43 +598,25 @@ export const PurchasesPage = memo(function PurchasesPage({
         />
       </div>
 
-      {/* Private Purchases Summary (kept off the main Home dashboard) */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-          gap: 12,
-        }}
-      >
-        <div className="kpi-tile" style={{ cursor: "default", padding: 15 }}>
-          <span className="muted" style={{ fontWeight: 600 }}>
-            Manufacturers &amp; Wholesalers
-          </span>
+      {/* Compact Purchases Summary Strip */}
+      <div className="summary-strip" role="region" aria-label="Purchases summary">
+        <div className="summary-strip-cell">
+          <span>Suppliers</span>
           <strong>{ledgers.length}</strong>
         </div>
-        <div className="kpi-tile" style={{ cursor: "default", padding: 15 }}>
-          <span className="muted" style={{ fontWeight: 600 }}>
-            Total purchased
-          </span>
+        <div className="summary-strip-cell">
+          <span>Total purchased</span>
           <strong>{formatMoney(totals.purchased, ccy)}</strong>
         </div>
-        <div className="kpi-tile" style={{ cursor: "default", padding: 15 }}>
-          <span className="muted" style={{ fontWeight: 600 }}>
-            Total paid
-          </span>
+        <div className="summary-strip-cell">
+          <span>Total paid</span>
           <strong style={{ color: "var(--green)" }}>
             {formatMoney(totals.paid, ccy)}
           </strong>
         </div>
-        <div className="kpi-tile" style={{ cursor: "default", padding: 15 }}>
-          <span className="muted" style={{ fontWeight: 600 }}>
-            Total payable
-          </span>
-          <strong
-            style={{
-              color: totals.due > 0 ? "var(--red)" : "var(--green)",
-            }}
-          >
+        <div className="summary-strip-cell">
+          <span>Total payable</span>
+          <strong style={{ color: totals.due > 0 ? "var(--red)" : "var(--green)" }}>
             {formatMoney(totals.due, ccy)}
           </strong>
         </div>
