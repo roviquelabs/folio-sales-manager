@@ -1451,22 +1451,28 @@ export function Composer({
                 })}
 
                 {variantAttrs.some((a) => a.values.length > 0) && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() => {
-                      const generated = generateAttributeCombinations(
-                        variantAttrs,
-                        variantRows,
-                        defaultMinStockStr,
-                      );
-                      if (generated.length > 0) {
-                        setVariantRows(generated);
-                      }
-                    }}
-                  >
-                    Generate combinations
-                  </button>
+                  <div className="stack" style={{ gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => {
+                        const generated = generateAttributeCombinations(
+                          variantAttrs,
+                          variantRows,
+                          defaultMinStockStr,
+                          { mode: "merge" },
+                        );
+                        if (generated.length > 0) {
+                          setVariantRows(generated);
+                        }
+                      }}
+                    >
+                      Generate &amp; merge combinations
+                    </button>
+                    <small className="muted" style={{ fontSize: 11.5 }}>
+                      Appends new combinations and preserves existing prices, stock, and SKUs.
+                    </small>
+                  </div>
                 )}
               </div>
 

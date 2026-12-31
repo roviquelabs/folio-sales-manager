@@ -51,11 +51,23 @@ export function generateAttributeCombinations(
   attributes: VariantAttribute[],
   existingRows: VariantCombinationRow[],
   defaultMinStockStr = "2",
+  options?: {
+    /** Defaults to "merge" so regenerating NEVER wipes previously generated or edited variants. */
+    mode?: "merge" | "replace";
+    /** Optional per-attribute subset of value IDs for scoped/selective combination generation. */
+    selectedValueIds?: Record<string, string[]>;
+  },
 ): VariantCombinationRow[] {
+  const mode = options?.mode ?? "merge";
+  const selectedByAttr = options?.selectedValueIds;
+
   const usableAttrs = attributes
     .map((attr) => {
+      const subset = selectedByAttr?.[attr.id];
+      const subsetSet = subset && subset.length > 0 ? new Set(subset) : null;
       const seen = new Set<string>();
       const cleanValues = attr.values.filter((v) => {
+        if (subsetSet && !subsetSet.has(v.id)) return false;
         const trimmed = v.value.trim();
         if (!trimmed) return false;
         const lower = trimmed.toLowerCase();
@@ -94,8 +106,23 @@ export function generateAttributeCombinations(
     if (label && !byLabel.has(label)) byLabel.set(label, row);
   }
 
+  const isBlankRow = (r: VariantCombinationRow) =>
+    !r.variant.trim() && !r.sku.trim() && !r.cost.trim() && !r.price.trim() && !r.stock.trim();
+
+  // In merge mode, start from all existing non-blank rows so user-entered data is never wiped
+  const out: VariantCombinationRow[] =
+    mode === "merge" ? existingRows.filter((r) => !isBlankRow(r)).map((r) => ({ ...r })) : [];
+
+  const outIndexBySig = new Map<string, number>();
+  const outIndexByLabel = new Map<string, number>();
+  for (let i = 0; i < out.length; i += 1) {
+    const sig = valueIdsSignature(out[i].valueIds);
+    if (sig) outIndexBySig.set(sig, i);
+    const lbl = out[i].variant.trim().toLowerCase();
+    if (lbl && !outIndexByLabel.has(lbl)) outIndexByLabel.set(lbl, i);
+  }
+
   const seenSigs = new Set<string>();
-  const out: VariantCombinationRow[] = [];
 
   for (let i = 0; i < combos.length; i += 1) {
     const combo = combos[i];
@@ -106,16 +133,27 @@ export function generateAttributeCombinations(
 
     const label = combo.map((c) => c.value).join(" / ");
     const prev = bySig.get(sig) || byLabel.get(label.toLowerCase());
+    const existingIdx = outIndexBySig.get(sig) ?? outIndexByLabel.get(label.toLowerCase());
 
-    if (prev) {
+    if (mode === "merge" && existingIdx !== undefined) {
+      // Preserve price, cost, stock, sku, minStock; refresh label & valueIds in case renamed
+      out[existingIdx] = {
+        ...out[existingIdx],
+        variant: label,
+        valueIds,
+      };
+    } else if (prev) {
       out.push({
         ...prev,
         variant: label,
         valueIds,
       });
+      const idx = out.length - 1;
+      outIndexBySig.set(sig, idx);
+      outIndexByLabel.set(label.toLowerCase(), idx);
     } else {
       out.push({
-        id: `combo_${i}_${valueIds.join("_").slice(0, 24)}`,
+        id: `combo_${Date.now()}_${i}_${valueIds.join("_").slice(0, 20)}`,
         variant: label,
         valueIds,
         sku: "",
@@ -124,6 +162,9 @@ export function generateAttributeCombinations(
         stock: "",
         minStock: defaultMinStockStr,
       });
+      const idx = out.length - 1;
+      outIndexBySig.set(sig, idx);
+      outIndexByLabel.set(label.toLowerCase(), idx);
     }
   }
 
