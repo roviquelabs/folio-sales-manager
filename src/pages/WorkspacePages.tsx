@@ -1578,6 +1578,7 @@ export const StockPage = memo(function StockPage({
   onOpenComposer,
   onOpenTrash,
   onEditProduct,
+  onAddVariant,
   onDeleteProduct,
   onSaveBook,
   staffMode = false,
@@ -1604,6 +1605,10 @@ export const StockPage = memo(function StockPage({
   const [stockFilter, setStockFilter] = useState<StockFilter>("all");
   const deferredFilter = useDeferredValue(filter);
   const [confirmId, setConfirmId] = useState("");
+  const [actionTarget, setActionTarget] = useState<{
+    product: Product;
+    isChild: boolean;
+  } | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
@@ -1894,50 +1899,20 @@ export const StockPage = memo(function StockPage({
                           )}
                         </div>
                       </button>
-                      <details className="overflow-menu" style={{ flexShrink: 0 }}>
-                        <summary aria-label={`Actions for ${productDisplayName(p)}`} title="More actions">
-                          <MoreHorizontal size={16} aria-hidden="true" />
-                        </summary>
-                        <div className="overflow-menu-panel">
-                          <button type="button" onClick={() => onEditProduct(p)}>
-                            <Pencil size={14} aria-hidden="true" />
-                            Edit
-                          </button>
-                          <button type="button" onClick={() => onOpenComposer("Purchase")}>
-                            <Plus size={14} aria-hidden="true" />
-                            Add purchase
-                          </button>
-                          {!staffMode && (
-                            confirmId === p.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  style={{ color: "var(--red)", fontWeight: 600 }}
-                                  onClick={async () => {
-                                    await onDeleteProduct(p.id);
-                                    setConfirmId("");
-                                  }}
-                                >
-                                  <Trash2 size={14} aria-hidden="true" />
-                                  Confirm remove
-                                </button>
-                                <button type="button" onClick={() => setConfirmId("")}>
-                                  Cancel
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                style={{ color: "var(--red)" }}
-                                onClick={() => setConfirmId(p.id)}
-                              >
-                                <Trash2 size={14} aria-hidden="true" />
-                                Remove
-                              </button>
-                            )
-                          )}
-                        </div>
-                      </details>
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost hit-44"
+                        aria-label={`Actions for ${productDisplayName(p)}`}
+                        title="More actions"
+                        style={{ flexShrink: 0 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmId("");
+                          setActionTarget({ product: p, isChild });
+                        }}
+                      >
+                        <MoreHorizontal size={17} aria-hidden="true" />
+                      </button>
                     </div>
                   </SwipeToDelete>
                 );
@@ -2018,6 +1993,20 @@ export const StockPage = memo(function StockPage({
                           Total {group.totalStock} {group.variants[0].unit}
                         </span>
                       </span>
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost hit-44"
+                        aria-label={`Actions for ${group.parentName}`}
+                        title="More actions"
+                        style={{ flexShrink: 0 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmId("");
+                          setActionTarget({ product: group.variants[0], isChild: false });
+                        }}
+                      >
+                        <MoreHorizontal size={17} aria-hidden="true" />
+                      </button>
                     </div>
                     {isExpanded && group.variants.map((v) => renderProductRow(v, true))}
                   </div>
@@ -2045,6 +2034,100 @@ export const StockPage = memo(function StockPage({
           </p>
         )}
       </section>
+      )}
+
+      {actionTarget && (
+        <Sheet
+          title={
+            actionTarget.isChild
+              ? actionTarget.product.variant || productDisplayName(actionTarget.product)
+              : actionTarget.product.name
+          }
+          onClose={() => {
+            setConfirmId("");
+            setActionTarget(null);
+          }}
+        >
+          <div className="stack" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn"
+              style={{ justifyContent: "flex-start", minHeight: 44 }}
+              onClick={() => {
+                const target = actionTarget.product;
+                setActionTarget(null);
+                onEditProduct(target);
+              }}
+            >
+              <Pencil size={16} aria-hidden="true" />
+              {actionTarget.isChild ? "Edit Variant" : "Edit Product"}
+            </button>
+            {onAddVariant && (
+              <button
+                type="button"
+                className="btn"
+                style={{ justifyContent: "flex-start", minHeight: 44 }}
+                onClick={() => {
+                  const target = actionTarget.product;
+                  setActionTarget(null);
+                  onAddVariant(target);
+                }}
+              >
+                <Plus size={16} aria-hidden="true" />
+                Add New Variant
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn"
+              style={{ justifyContent: "flex-start", minHeight: 44 }}
+              onClick={() => {
+                setActionTarget(null);
+                onOpenComposer("Purchase");
+              }}
+            >
+              <Package size={16} aria-hidden="true" />
+              Add Purchase
+            </button>
+            {!staffMode &&
+              (confirmId === actionTarget.product.id ? (
+                <div className="strip" style={{ gap: 8, paddingTop: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ flex: 1, minHeight: 44 }}
+                    onClick={async () => {
+                      const id = actionTarget.product.id;
+                      setActionTarget(null);
+                      setConfirmId("");
+                      await onDeleteProduct(id);
+                    }}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                    Confirm Delete
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ minHeight: 44 }}
+                    onClick={() => setConfirmId("")}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ justifyContent: "flex-start", minHeight: 44, color: "var(--red)" }}
+                  onClick={() => setConfirmId(actionTarget.product.id)}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                  {actionTarget.isChild ? "Delete Variant" : "Delete Product"}
+                </button>
+              ))}
+          </div>
+        </Sheet>
       )}
     </div>
   );

@@ -1234,6 +1234,10 @@ html.dark .brand-wordmark .logo-light {
   border-radius: 12px;
   border-bottom: 1px solid var(--line);
 }
+.swipe-row:has(.overflow-menu[open]) {
+  overflow: visible;
+  z-index: 30;
+}
 
 .swipe-row:last-child {
   border-bottom: 0;
