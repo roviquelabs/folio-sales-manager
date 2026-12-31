@@ -413,6 +413,7 @@ export const HomePage = memo(function HomePage({
               invoiceNumbers={reminderRow.invoiceNumbers}
               businessName={book.profile.name}
               currency={ccy}
+              profile={book.profile}
               onClose={() => setReminderRow(null)}
             />
           )}

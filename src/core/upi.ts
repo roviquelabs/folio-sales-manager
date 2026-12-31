@@ -98,3 +98,82 @@ export function hasDuplicateUtr(book: LedgerBook, utr: string): boolean {
   }
   return false;
 }
+
+/**
+ * Formats integer minor units as compact INR/currency amount (e.g. "1250" or "1250.50").
+ */
+export function formatCompactAmountFromMinor(amountMinor: number): string {
+  const safe = Math.max(0, Math.round(amountMinor));
+  const whole = Math.floor(safe / 100);
+  const paise = safe % 100;
+  return paise === 0 ? String(whole) : `${whole}.${String(paise).padStart(2, "0")}`;
+}
+
+/**
+ * Builds the clean WhatsApp Payment Reminder message template.
+ * Conditionally includes UPI and Bank Transfer sections only when configured.
+ */
+export function buildPaymentReminderMessage(options: {
+  businessName: string;
+  customerName: string;
+  invoiceNumbers: string[];
+  amountFormatted: string;
+  invoiceDate?: string;
+  dueDate?: string;
+  profile?: BusinessProfile;
+  hasQrAttached?: boolean;
+}): string {
+  const lines: string[] = [
+    `*Payment Reminder — ${options.businessName.trim() || "Business"}*`,
+    "",
+    `Hi ${options.customerName.trim() || "Customer"},`,
+    `A gentle reminder for your pending invoice *#${options.invoiceNumbers.join(", ")}*.`,
+    "",
+    `*Amount Due:* ${options.amountFormatted}`,
+  ];
+
+  if (options.invoiceDate?.trim()) {
+    lines.push(`*Invoice Date:* ${options.invoiceDate.trim()}`);
+  }
+  if (options.dueDate?.trim()) {
+    lines.push(`*Due Date:* ${options.dueDate.trim()}`);
+  }
+
+  const p = options.profile;
+  const upiOk =
+    p &&
+    p.upiQrEnabled !== false &&
+    isCurrencyUpiCompatible(p.currency) &&
+    isValidUpiId(p.upiId);
+
+  if (upiOk && p?.upiId) {
+    lines.push("");
+    lines.push(
+      options.hasQrAttached
+        ? `*Pay via UPI:* Scan the attached QR code or use \`${p.upiId.trim()}\``
+        : `*Pay via UPI:* \`${p.upiId.trim()}\``,
+    );
+  }
+
+  const bankLines: string[] = [];
+  if (p?.bankEnabled) {
+    if (p.bankName?.trim()) bankLines.push(`• Bank: ${p.bankName.trim()}`);
+    if (p.bankAccountHolder?.trim()) bankLines.push(`• Account Name: ${p.bankAccountHolder.trim()}`);
+    if (p.bankAccountNumber?.trim()) bankLines.push(`• Account No.: ${p.bankAccountNumber.trim()}`);
+    if (p.bankIfsc?.trim()) bankLines.push(`• IFSC: ${p.bankIfsc.trim()}`);
+    if (p.bankIban?.trim()) bankLines.push(`• IBAN: ${p.bankIban.trim()}`);
+    if (p.bankSwift?.trim()) bankLines.push(`• SWIFT/BIC: ${p.bankSwift.trim()}`);
+    if (p.bankRoutingCode?.trim()) bankLines.push(`• Routing/Sort: ${p.bankRoutingCode.trim()}`);
+  }
+
+  if (bankLines.length > 0) {
+    lines.push("");
+    lines.push("*Bank Transfer Details:*");
+    lines.push(...bankLines);
+  }
+
+  lines.push("");
+  lines.push("Thank you for your business!");
+
+  return lines.join("\n");
+}

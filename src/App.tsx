@@ -1691,6 +1691,7 @@ export function App() {
 
           {/* Connection status lives compactly in the top header SyncBadge to keep the dashboard calm and uncluttered. */}
 
+          {!showMore && (
           <div className="page-head">
             <div>
               <h1>
@@ -1724,6 +1725,7 @@ export function App() {
               </label>
             )}
           </div>
+          )}
 
           {searching ? (
             <section className="surface">
@@ -1897,20 +1899,65 @@ export function App() {
                   </div>
                 )}
               {showMore ? (
-                <div className="stack" style={{ gap: 14 }}>
-                  <div className="between" style={{ gap: 10 }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      onClick={goBack}
-                      style={{ display: "inline-flex", alignItems: "center", gap: 6, paddingLeft: 4 }}
-                    >
-                      <ArrowLeft size={16} aria-hidden="true" />
-                      Back
-                    </button>
-                    <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, flex: 1 }}>More</h2>
-                  </div>
+                <div className="stack" style={{ gap: 16, width: "100%", maxWidth: 760, margin: "0 auto" }}>
+                  <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: "-0.025em" }}>
+                    More
+                  </h1>
 
+                  {/* Subscription Status Card at TOP of More */}
+                  <section className="surface between" style={{ flexWrap: "wrap", gap: 12, padding: "14px 16px" }}>
+                    <div className="stack" style={{ gap: 3, minWidth: 0 }}>
+                      <div className="strip" style={{ gap: 8 }}>
+                        {entitlementState === "checking" ? (
+                          <span className="plan-pill">Checking plan…</span>
+                        ) : entitlementState === "error" ? (
+                          <span className="plan-pill is-error">Couldn&apos;t verify plan</span>
+                        ) : subStatus.state === "active-lifetime" ? (
+                          <span className="plan-pill is-owner">
+                            {subRecord.isAdmin ? "Lifetime Free" : "Pro Lifetime"}
+                          </span>
+                        ) : (
+                          <span className={`plan-pill${subStatus.state === "active-paid" ? " is-pro" : ""}`}>
+                            {subStatus.state === "active-paid" ? "Pro" : "Free Trial"}
+                          </span>
+                        )}
+                      </div>
+                      <strong style={{ fontSize: 13.5 }}>
+                        {entitlementState === "checking"
+                          ? "Verifying subscription…"
+                          : entitlementState === "error"
+                            ? "Tap Retry to refresh plan status"
+                            : subStatus.state === "active-lifetime"
+                              ? "Lifetime Free Pro access · never expires"
+                              : `${subStatus.daysLeft} day${subStatus.daysLeft === 1 ? "" : "s"} remaining`}
+                      </strong>
+                      {activeEmail && (
+                        <small className="muted" style={{ fontSize: 12 }}>{activeEmail}</small>
+                      )}
+                    </div>
+                    {entitlementState === "error" ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void runEntitlementSync()}
+                      >
+                        Retry
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setShowMore(false);
+                          setShowPlans(true);
+                        }}
+                      >
+                        {subStatus.state === "active-trial" ? "Upgrade" : "Manage"}
+                      </button>
+                    )}
+                  </section>
+
+                  {/* Primary Navigation Group */}
                   <section className="surface" style={{ padding: 6 }}>
                     <div className="row-list">
                       {(
@@ -1918,17 +1965,17 @@ export function App() {
                           {
                             id: "Money" as const,
                             title: i18nValue.t("tab.Money"),
-                            sub: "Accounts, balances, expenses & transfers",
+                            sub: "Accounts, expenses & transfers",
                           },
                           {
                             id: "Settings" as const,
                             title: i18nValue.t("tab.Settings"),
-                            sub: "Business profile, payment details, sync & security",
+                            sub: "Business profile, payments, sync & security",
                           },
                           {
                             id: "Support" as const,
                             title: i18nValue.t("tab.Support"),
-                            sub: "Help Centre, bug reports & updates",
+                            sub: "Help Centre & updates",
                           },
                           {
                             id: "About" as const,
@@ -1972,91 +2019,93 @@ export function App() {
                     </div>
                   </section>
 
-                  <section className="surface stack" style={{ gap: 10 }}>
-                    <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
-                      {entitlementState === "checking" ? (
-                        <span className="plan-pill">Checking plan…</span>
-                      ) : entitlementState === "error" ? (
-                        <span className="strip" style={{ gap: 6 }}>
-                          <span className="plan-pill is-error">Couldn&apos;t verify plan</span>
-                          <button type="button" className="plan-text-btn" onClick={() => void runEntitlementSync()}>
-                            Retry
-                          </button>
-                        </span>
-                      ) : subStatus.state === "active-lifetime" ? (
-                        <span className="plan-pill is-owner">{subRecord.isAdmin ? "Owner" : "Pro"}</span>
-                      ) : (
-                        <span className="strip" style={{ gap: 6 }}>
-                          <span className={`plan-pill${subStatus.state === "active-paid" ? " is-pro" : ""}`}>
-                            {subStatus.state === "active-paid"
-                              ? `Pro · ${subStatus.daysLeft}d`
-                              : `${subStatus.daysLeft}d trial`}
-                          </span>
-                          {subStatus.state === "active-trial" && (
-                            <button
-                              type="button"
-                              className="plan-text-btn"
-                              onClick={() => {
-                                setShowMore(false);
-                                setShowPlans(true);
-                              }}
-                            >
-                              Upgrade
-                            </button>
-                          )}
-                        </span>
-                      )}
+                  {/* Secondary / Utility List */}
+                  <section className="surface" style={{ padding: 6 }}>
+                    <div className="row-list">
                       {Boolean(subRecord.isAdmin) && (
                         <button
                           type="button"
-                          className="btn btn-sm"
+                          className="row-item"
                           onClick={() => {
                             setShowMore(false);
                             setShowAdmin(true);
                           }}
                         >
-                          <Shield size={14} />
-                          Admin Portal
+                          <span className="row-icon"><Shield size={16} /></span>
+                          <span style={{ flex: 1, textAlign: "left" }}>
+                            <strong style={{ fontSize: 14 }}>Admin Portal</strong>
+                          </span>
+                          <ChevronRight size={16} style={{ color: "var(--ink-3)" }} />
                         </button>
                       )}
-                    </div>
-                    <div className="strip" style={{ gap: 8, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid var(--line)" }}>
                       <button
                         type="button"
-                        className="btn btn-sm"
+                        className="row-item"
                         onClick={() => {
                           setShowMore(false);
                           setShowTrash(true);
                         }}
                       >
-                        <Trash2 size={14} />
-                        Trash{trashCount > 0 ? ` (${trashCount})` : ""}
+                        <span className="row-icon"><Trash2 size={16} /></span>
+                        <span style={{ flex: 1, textAlign: "left" }}>
+                          <strong style={{ fontSize: 14 }}>
+                            Trash{trashCount > 0 ? ` (${trashCount})` : ""}
+                          </strong>
+                        </span>
+                        <ChevronRight size={16} style={{ color: "var(--ink-3)" }} />
                       </button>
                       <button
                         type="button"
-                        className="btn btn-sm"
+                        className="row-item"
                         onClick={() => {
                           setShowMore(false);
                           setShowTour(true);
                         }}
                       >
-                        <Sparkles size={14} />
-                        Feature guide
+                        <span className="row-icon"><Sparkles size={16} /></span>
+                        <span style={{ flex: 1, textAlign: "left" }}>
+                          <strong style={{ fontSize: 14 }}>Feature guide</strong>
+                        </span>
+                        <ChevronRight size={16} style={{ color: "var(--ink-3)" }} />
                       </button>
                       <button
                         type="button"
-                        className="btn btn-sm btn-ghost"
-                        style={{ marginLeft: "auto" }}
+                        className="row-item"
                         onClick={() => {
+                          setSetupChecklistDismissed(false);
+                          setChecklistDismissed(false);
+                          setChecklistShowWhenComplete(true);
                           setShowMore(false);
-                          signOut();
+                          startTransition(() => setTab("Home"));
                         }}
                       >
-                        <LogOut size={14} />
-                        Log out
+                        <span className="row-icon"><Home size={16} /></span>
+                        <span style={{ flex: 1, textAlign: "left" }}>
+                          <strong style={{ fontSize: 14 }}>Setup checklist</strong>
+                        </span>
+                        <ChevronRight size={16} style={{ color: "var(--ink-3)" }} />
                       </button>
                     </div>
                   </section>
+
+                  {/* Standalone Bottom Action */}
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      width: "100%",
+                      justifyContent: "center",
+                      color: "var(--red)",
+                      minHeight: 44,
+                    }}
+                    onClick={() => {
+                      setShowMore(false);
+                      signOut();
+                    }}
+                  >
+                    <LogOut size={16} />
+                    Log out
+                  </button>
                 </div>
               ) : tab === "Home" ? (
                 <HomePage

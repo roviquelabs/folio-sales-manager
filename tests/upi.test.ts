@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildPaymentReminderMessage,
   buildUpiPaymentUri,
+  formatCompactAmountFromMinor,
   formatUpiAmountFromMinor,
   generateUpiQrDataUrl,
   getInvoiceUpiUri,
@@ -136,6 +138,44 @@ describe("UPI Invoice QR Payments", () => {
     assert.equal(hasDuplicateUtr(book, "UTR123456789"), true);
     assert.equal(hasDuplicateUtr(book, "utr123456789"), true);
     assert.equal(hasDuplicateUtr(book, "UTR999999999"), false);
+  });
+
+  it("formats compact amounts and builds clean WhatsApp reminders with conditional UPI and bank details", () => {
+    assert.equal(formatCompactAmountFromMinor(125000), "1250");
+    assert.equal(formatCompactAmountFromMinor(125050), "1250.50");
+
+    const withBoth = buildPaymentReminderMessage({
+      businessName: "Demo Mart",
+      customerName: "Asha",
+      invoiceNumbers: ["INV-42"],
+      amountFormatted: "₹1,250.00",
+      invoiceDate: "2026-12-30",
+      profile: makeProfile({
+        bankEnabled: true,
+        bankName: "HDFC Bank",
+        bankAccountHolder: "Demo Mart Pvt Ltd",
+        bankAccountNumber: "50100123456789",
+        bankIfsc: "HDFC0001234",
+      }),
+      hasQrAttached: true,
+    });
+    assert.ok(withBoth.includes("*Payment Reminder — Demo Mart*"));
+    assert.ok(withBoth.includes("Scan the attached QR code"));
+    assert.ok(withBoth.includes("demomart@okaxis"));
+    assert.ok(withBoth.includes("*Bank Transfer Details:*"));
+    assert.ok(withBoth.includes("• IFSC: HDFC0001234"));
+    assert.ok(!withBoth.includes("*Due Date:*"));
+
+    const withoutBank = buildPaymentReminderMessage({
+      businessName: "Demo Mart",
+      customerName: "Asha",
+      invoiceNumbers: ["INV-42"],
+      amountFormatted: "₹1,250.00",
+      profile: makeProfile({ bankEnabled: false }),
+      hasQrAttached: false,
+    });
+    assert.ok(!withoutBank.includes("*Bank Transfer Details:*"));
+    assert.ok(withoutBank.includes("*Pay via UPI:*"));
   });
 });
 

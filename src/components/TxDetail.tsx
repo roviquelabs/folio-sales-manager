@@ -651,6 +651,8 @@ export function TxDetail({
           invoiceNumbers={[tx.number]}
           businessName={profile.name}
           currency={profile.currency}
+          profile={profile}
+          invoiceDate={tx.date}
           onClose={() => setShowReminder(false)}
         />
       )}
