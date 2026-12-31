@@ -138,6 +138,7 @@ export function SegmentedControl({
     <div
       className="segmented"
       role="group"
+      data-no-page-swipe="true"
       aria-label={label}
       style={
         {

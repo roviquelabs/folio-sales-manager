@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Building2, Check, CreditCard, Globe, QrCode, Sparkles } from "lucide-react";
 import { isCurrencyUpiCompatible, isValidUpiId } from "../core/upi.ts";
 import type { BusinessProfile, LedgerBook } from "../core/types.ts";
@@ -55,6 +55,56 @@ export function PaymentDetailsSection({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Re-hydrate form fields when Drive sync pulls newer profile data or when switching business
+  useEffect(() => {
+    setCountry(p.country || (String(p.currency || "INR").toUpperCase() === "INR" ? "India" : "Other"));
+    setUpiQrEnabled(Boolean(p.upiQrEnabled));
+    setUpiId(p.upiId || "");
+    setUpiPayeeName(p.upiPayeeName || p.name || "");
+    setShowUpiId(p.showUpiId !== false);
+    setPaymentInstructions(p.paymentInstructions || "");
+    setBankEnabled(Boolean(p.bankEnabled));
+    setBankAccountHolder(p.bankAccountHolder || p.name || "");
+    setBankName(p.bankName || "");
+    setBankAccountNumber(p.bankAccountNumber || "");
+    setBankAccountType(p.bankAccountType || "");
+    setBankIfsc(p.bankIfsc || "");
+    setBankBranch(p.bankBranch || "");
+    setBankSwift(p.bankSwift || "");
+    setBankIban(p.bankIban || "");
+    setBankRoutingCode(p.bankRoutingCode || "");
+    setBankAddress(p.bankAddress || "");
+    setThankYouEnabled(p.thankYouEnabled !== false);
+    setThankYouMessage(
+      p.thankYouMessage ||
+        `Thank you for choosing ${p.name || "our business"}. We truly appreciate your business.`,
+    );
+  }, [
+    book.id,
+    p.updatedAt,
+    p.country,
+    p.currency,
+    p.name,
+    p.upiQrEnabled,
+    p.upiId,
+    p.upiPayeeName,
+    p.showUpiId,
+    p.paymentInstructions,
+    p.bankEnabled,
+    p.bankAccountHolder,
+    p.bankName,
+    p.bankAccountNumber,
+    p.bankAccountType,
+    p.bankIfsc,
+    p.bankBranch,
+    p.bankSwift,
+    p.bankIban,
+    p.bankRoutingCode,
+    p.bankAddress,
+    p.thankYouEnabled,
+    p.thankYouMessage,
+  ]);
 
   const isIndia = country === "India";
   const upiAllowed = isCurrencyUpiCompatible(p.currency);

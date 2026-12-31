@@ -521,6 +521,44 @@ export function mergeBooks(
     resolvedSet,
   );
 
+  // Merge Business Profile (preserves Payment Details, UPI, Bank info & Thank-You note across devices)
+  const localProfileTime = Date.parse(local.profile.updatedAt || "") || 0;
+  const remoteProfileTime = Date.parse(remote.profile.updatedAt || "") || 0;
+  const primaryProfile = remoteProfileTime > localProfileTime ? remote.profile : local.profile;
+  const secondaryProfile = remoteProfileTime > localProfileTime ? local.profile : remote.profile;
+  const mergedProfile = { ...secondaryProfile, ...primaryProfile };
+  // Never let explicit undefined on newer partial profile erase fields from secondary
+  for (const key of Object.keys(secondaryProfile) as Array<keyof typeof secondaryProfile>) {
+    if (mergedProfile[key] === undefined && secondaryProfile[key] !== undefined) {
+      (mergedProfile as Record<string, unknown>)[key] = secondaryProfile[key];
+    }
+  }
+  const profileChanged = JSON.stringify(mergedProfile) !== JSON.stringify(local.profile);
+
+  // Merge Account Transfers by id (latest updatedAt wins)
+  const transferMap = new Map<string, NonNullable<LedgerBook["transfers"]>[number]>();
+  for (const tr of local.transfers || []) transferMap.set(tr.id, tr);
+  for (const tr of remote.transfers || []) {
+    const prev = transferMap.get(tr.id);
+    if (!prev || (Date.parse(tr.updatedAt || "") || 0) >= (Date.parse(prev.updatedAt || "") || 0)) {
+      transferMap.set(tr.id, tr);
+    }
+  }
+  const mergedTransfers = Array.from(transferMap.values());
+  const transfersChanged = JSON.stringify(mergedTransfers) !== JSON.stringify(local.transfers || []);
+
+  // Merge Purchase Orders by id (latest updatedAt wins)
+  const poMap = new Map<string, NonNullable<LedgerBook["purchaseOrders"]>[number]>();
+  for (const po of local.purchaseOrders || []) poMap.set(po.id, po);
+  for (const po of remote.purchaseOrders || []) {
+    const prev = poMap.get(po.id);
+    if (!prev || (Date.parse(po.updatedAt || "") || 0) >= (Date.parse(prev.updatedAt || "") || 0)) {
+      poMap.set(po.id, po);
+    }
+  }
+  const mergedPurchaseOrders = Array.from(poMap.values());
+  const purchaseOrdersChanged = JSON.stringify(mergedPurchaseOrders) !== JSON.stringify(local.purchaseOrders || []);
+
   const mergedCounters = seedCountersFromBook({
     ...local,
     transactions: mergedTxs,
@@ -532,16 +570,22 @@ export function mergeBooks(
     finalProducts.length !== local.products.length ||
     mergedParties.length !== local.parties.length ||
     conflicts.length !== (local.syncConflicts?.length || 0) ||
+    profileChanged ||
+    transfersChanged ||
+    purchaseOrdersChanged ||
     remote.rev > local.rev;
 
   const book: LedgerBook = {
     ...local,
     rev: Math.max(local.rev, remote.rev) + (changed ? 1 : 0),
     updatedAt: changed ? new Date().toISOString() : local.updatedAt,
+    profile: mergedProfile,
     products: finalProducts,
     parties: mergedParties,
     transactions: mergedTxs,
     stockAdjustments: mergedAdjustments,
+    transfers: mergedTransfers.length ? mergedTransfers : undefined,
+    purchaseOrders: mergedPurchaseOrders.length ? mergedPurchaseOrders : undefined,
     trash: mergeTrash(local, remote),
     tombstones,
     syncConflicts: conflicts,
