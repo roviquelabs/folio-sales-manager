@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Copy, Minus, Plus, Trash2 } from "lucide-react";
+import { HierarchicalVariantPicker } from "./HierarchicalVariantPicker.tsx";
 import {
   estimateDataUrlKB,
   shrinkImageForStorage,
@@ -2475,53 +2476,50 @@ export function Composer({
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
-            <div className="strip">
-              {filteredProducts.slice(0, 18).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => addLine(p)}
-                >
-                  <Plus size={14} />
-                  {productDisplayName(p)}
-                  {p.trackStock !== false ? ` (${p.stock})` : ""}
-                </button>
-              ))}
-              {mode !== "Purchase" &&
-                (!filteredProducts.length ||
-                  (search.trim().length > 0 &&
-                    !filteredProducts.some(
-                      (p) =>
-                        p.name.toLowerCase() === search.trim().toLowerCase() ||
-                        productDisplayName(p).toLowerCase() ===
-                          search.trim().toLowerCase(),
-                    ))) && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-accent"
-                    onClick={() => {
-                      setQuickProdName(search.trim());
-                      setQuickProdVariant("");
-                      setQuickProdCost("");
-                      setQuickProdPrice("");
-                      setQuickProdStock("");
-                      setQuickProdErr("");
-                      setQuickProdOpen(true);
-                    }}
-                  >
-                    <Plus size={14} />
-                    {search.trim()
-                      ? `Add "${search.trim()}" as product`
-                      : "Add new product"}
-                  </button>
-                )}
-              {mode === "Purchase" && !filteredProducts.length && (
-                <span className="muted">
-                  Use "New raw material / item" above or direct amount.
-                </span>
-              )}
-            </div>
+            <HierarchicalVariantPicker
+              allProducts={products}
+              filteredProducts={filteredProducts}
+              currency={book.profile.currency}
+              isPurchase={mode === "Purchase"}
+              onAddVariant={addLine}
+              extraActions={
+                <>
+                  {mode !== "Purchase" &&
+                    (!filteredProducts.length ||
+                      (search.trim().length > 0 &&
+                        !filteredProducts.some(
+                          (p) =>
+                            p.name.toLowerCase() === search.trim().toLowerCase() ||
+                            productDisplayName(p).toLowerCase() ===
+                              search.trim().toLowerCase(),
+                        ))) && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-accent"
+                        onClick={() => {
+                          setQuickProdName(search.trim());
+                          setQuickProdVariant("");
+                          setQuickProdCost("");
+                          setQuickProdPrice("");
+                          setQuickProdStock("");
+                          setQuickProdErr("");
+                          setQuickProdOpen(true);
+                        }}
+                      >
+                        <Plus size={14} />
+                        {search.trim()
+                          ? `Add "${search.trim()}" as product`
+                          : "Add new product"}
+                      </button>
+                    )}
+                  {mode === "Purchase" && !filteredProducts.length && (
+                    <span className="muted">
+                      Use &quot;New raw material / item&quot; above or direct amount.
+                    </span>
+                  )}
+                </>
+              }
+            />
 
             {quickProdOpen && mode !== "Purchase" && (
               <div

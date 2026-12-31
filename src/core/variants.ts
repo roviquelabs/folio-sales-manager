@@ -269,3 +269,217 @@ export function filterProductsByStockAndQuery(
       .includes(q);
   });
 }
+
+export type VariantDimensionOption = {
+  id: string;
+  value: string;
+};
+
+export type VariantDimension = {
+  id: string;
+  name: string;
+  options: VariantDimensionOption[];
+  /** True when derived from structured variantAttributes + variantValueIds. */
+  structured: boolean;
+  /** Positional index used when falling back to splitting `product.variant` by " / ". */
+  segmentIndex: number;
+};
+
+function splitVariantSegments(label?: string): string[] {
+  return String(label || "")
+    .split("/")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function productMatchesSelection(
+  product: Product,
+  dimensions: VariantDimension[],
+  selectedByAttrId: Record<string, string>,
+  upToIndexExclusive: number,
+): boolean {
+  for (let i = 0; i < upToIndexExclusive; i += 1) {
+    const dim = dimensions[i];
+    const selectedId = selectedByAttrId[dim.id];
+    if (!selectedId) return false;
+    if (dim.structured) {
+      if (!product.variantValueIds?.includes(selectedId)) return false;
+    } else {
+      const segs = splitVariantSegments(product.variant);
+      const selectedOpt = dim.options.find((o) => o.id === selectedId);
+      if (!selectedOpt) return false;
+      if ((segs[dim.segmentIndex] || "").toLowerCase() !== selectedOpt.value.toLowerCase()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function productOptionForDimension(
+  product: Product,
+  dim: VariantDimension,
+): VariantDimensionOption | null {
+  if (dim.structured) {
+    const matched = dim.options.find((o) => product.variantValueIds?.includes(o.id));
+    return matched || null;
+  }
+  const segs = splitVariantSegments(product.variant);
+  const raw = segs[dim.segmentIndex];
+  if (!raw) return null;
+  return dim.options.find((o) => o.value.toLowerCase() === raw.toLowerCase()) || null;
+}
+
+/**
+ * Dynamically extracts ordered attribute dimensions strictly from the actual
+ * non-archived sibling variants of a parent product.
+ * Works for 1, 2, 3, or N custom attributes with ZERO hardcoded names or categories.
+ */
+export function buildVariantDimensions(siblings: Product[]): VariantDimension[] {
+  const active = siblings.filter((p) => !p.archived);
+  if (active.length <= 1) return [];
+
+  const defSource = active.find(
+    (p) => Array.isArray(p.variantAttributes) && p.variantAttributes.length > 0,
+  );
+  if (defSource?.variantAttributes?.length) {
+    const dims: VariantDimension[] = [];
+    const usedIds = new Set<string>();
+    for (const p of active) {
+      for (const id of p.variantValueIds || []) usedIds.add(id);
+    }
+
+    defSource.variantAttributes.forEach((attr, idx) => {
+      const options: VariantDimensionOption[] = [];
+      const seenLabels = new Set<string>();
+      for (const v of attr.values || []) {
+        const label = v.value.trim();
+        if (!label) continue;
+        if (usedIds.size > 0 && !usedIds.has(v.id)) continue;
+        const lower = label.toLowerCase();
+        if (seenLabels.has(lower)) continue;
+        seenLabels.add(lower);
+        options.push({ id: v.id, value: label });
+      }
+      if (options.length > 0) {
+        dims.push({
+          id: attr.id,
+          name: attr.name.trim() || `Option ${idx + 1}`,
+          options,
+          structured: true,
+          segmentIndex: idx,
+        });
+      }
+    });
+
+    if (dims.length > 0) return dims;
+  }
+
+  // Fallback for legacy/manual sibling variants using " / "-separated variant labels
+  const segLists = active.map((p) => splitVariantSegments(p.variant));
+  const maxCols = Math.max(0, ...segLists.map((s) => s.length));
+  if (maxCols === 0) return [];
+
+  const dims: VariantDimension[] = [];
+  for (let col = 0; col < maxCols; col += 1) {
+    const seen = new Set<string>();
+    const options: VariantDimensionOption[] = [];
+    for (const segs of segLists) {
+      const raw = segs[col];
+      if (!raw) continue;
+      const lower = raw.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      options.push({ id: `seg_${col}_${lower}`, value: raw });
+    }
+    if (options.length > 0) {
+      dims.push({
+        id: `seg_${col}`,
+        name: maxCols === 1 ? "Option" : `Option ${col + 1}`,
+        options,
+        structured: false,
+        segmentIndex: col,
+      });
+    }
+  }
+  return dims;
+}
+
+/**
+ * Returns ONLY valid option values for `attrIndex` that exist in actual sibling
+ * variant records matching all prior attribute selections (0 .. attrIndex - 1).
+ */
+export function getValidOptionsForStep(
+  siblings: Product[],
+  dimensions: VariantDimension[],
+  selectedByAttrId: Record<string, string>,
+  attrIndex: number,
+): VariantDimensionOption[] {
+  const dim = dimensions[attrIndex];
+  if (!dim) return [];
+  const active = siblings.filter((p) => !p.archived);
+  const matching = active.filter((p) =>
+    productMatchesSelection(p, dimensions, selectedByAttrId, attrIndex),
+  );
+  const allowedIds = new Set<string>();
+  for (const p of matching) {
+    const opt = productOptionForDimension(p, dim);
+    if (opt) allowedIds.add(opt.id);
+  }
+  return dim.options.filter((o) => allowedIds.has(o.id));
+}
+
+/**
+ * Updates attribute at `attrIndex` and resets/revalidates all dependent selections
+ * (`> attrIndex`), keeping a dependent selection only if it remains valid.
+ */
+export function selectAttributeValue(
+  siblings: Product[],
+  dimensions: VariantDimension[],
+  current: Record<string, string>,
+  attrIndex: number,
+  valueId: string,
+): Record<string, string> {
+  const targetDim = dimensions[attrIndex];
+  if (!targetDim) return current;
+  const next: Record<string, string> = {};
+  for (let i = 0; i < attrIndex; i += 1) {
+    const id = dimensions[i].id;
+    if (current[id]) next[id] = current[id];
+  }
+  next[targetDim.id] = valueId;
+
+  for (let i = attrIndex + 1; i < dimensions.length; i += 1) {
+    const depDim = dimensions[i];
+    const prevVal = current[depDim.id];
+    if (!prevVal) break;
+    const validOptions = getValidOptionsForStep(siblings, dimensions, next, i);
+    if (validOptions.some((o) => o.id === prevVal)) {
+      next[depDim.id] = prevVal;
+    } else {
+      break;
+    }
+  }
+  return next;
+}
+
+/**
+ * Resolves the exact existing sibling variant once all dimensions are selected.
+ * Never guesses or substitutes another variant when a combination is incomplete or invalid.
+ */
+export function resolveExactVariant(
+  siblings: Product[],
+  dimensions: VariantDimension[],
+  selectedByAttrId: Record<string, string>,
+): Product | null {
+  if (!dimensions.length) return null;
+  for (const dim of dimensions) {
+    if (!selectedByAttrId[dim.id]) return null;
+  }
+  const active = siblings.filter((p) => !p.archived);
+  return (
+    active.find((p) =>
+      productMatchesSelection(p, dimensions, selectedByAttrId, dimensions.length),
+    ) || null
+  );
+}
