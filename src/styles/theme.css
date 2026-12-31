@@ -949,6 +949,14 @@ html.dark .brand-wordmark .logo-light {
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+.hc-chips,
+.channel-scroll {
+  touch-action: pan-x pan-y;
+}
+.page-wrap {
+  touch-action: pan-y;
 }
 .surface {
   min-width: 0;

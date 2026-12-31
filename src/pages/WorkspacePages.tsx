@@ -2708,7 +2708,7 @@ export const SettingsPage = memo(function SettingsPage({
   }
 
   return (
-    <div className="stack" style={{ gap: 14, maxWidth: 780 }}>
+    <div className="stack" style={{ gap: 14, width: "100%", maxWidth: 920, margin: "0 auto" }}>
       {/* Business Profile */}
       <section className="surface between" style={{ flexWrap: "wrap" }}>
         <div>
