@@ -1,0 +1,95 @@
+name: Build Unsigned iOS IPA (Manual)
+
+# Manual trigger only so macOS runner minutes are never consumed on commits or tag pushes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  ios-unsigned-ipa:
+    runs-on: macos-latest
+    env:
+      VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '' }}
+      VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure @capacitor/ios is installed
+        run: |
+          if ! node -e "require.resolve('@capacitor/ios/package.json')" >/dev/null 2>&1; then
+            CAP_VER=$(node -p "require('./package.json').dependencies['@capacitor/core'] || '^9.2.0'")
+            npm install --no-save "@capacitor/ios@${CAP_VER}"
+          fi
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Add iOS platform if missing and sync
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Build unsigned iOS Release .app (device)
+        working-directory: ios/App
+        run: |
+          if [ -d "App.xcworkspace" ]; then
+            xcodebuild \
+              -workspace App.xcworkspace \
+              -scheme App \
+              -sdk iphoneos \
+              -configuration Release \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              ONLY_ACTIVE_ARCH=NO \
+              clean build
+          else
+            xcodebuild \
+              -project App.xcodeproj \
+              -scheme App \
+              -sdk iphoneos \
+              -configuration Release \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              ONLY_ACTIVE_ARCH=NO \
+              clean build
+          fi
+
+      - name: Package Payload into app-unsigned.ipa
+        run: |
+          APP_PATH="ios/App/build/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Expected built .app not found at $APP_PATH"
+            find ios/App/build -maxdepth 5 -name "*.app" || true
+            exit 1
+          fi
+          rm -rf ios-ipa-stage artifacts/app-unsigned.ipa
+          mkdir -p ios-ipa-stage/Payload artifacts
+          cp -R "$APP_PATH" ios-ipa-stage/Payload/
+          (cd ios-ipa-stage && zip -r -y ../artifacts/app-unsigned.ipa Payload)
+          ls -lh artifacts/app-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-ipa
+          path: artifacts/app-unsigned.ipa
+          if-no-files-found: error
