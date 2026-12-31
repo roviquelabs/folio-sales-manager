@@ -1712,7 +1712,7 @@ export const StockPage = memo(function StockPage({
             <span className="badge">{book.products.length}</span>
           </div>
           {book.products.length > 0 && (
-            <div className="strip" style={{ gap: 8, flexWrap: "wrap", minWidth: 0, width: "100%" }}>
+            <div className="strip" style={{ gap: 8, flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
               <SortSelect
                 sortKey="products.sort"
                 value={productSort}
