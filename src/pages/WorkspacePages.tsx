@@ -3109,33 +3109,6 @@ export const SettingsPage = memo(function SettingsPage({
         />
       )}
 
-      {/* Staff mode */}
-      <section className="surface stack" style={{ gap: 10 }}>
-        <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
-          <div>
-            <h3 style={{ margin: "0 0 2px" }}>Setup checklist</h3>
-            <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-              Reopen the getting-started checklist on Home to track remaining setup steps.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{ minHeight: 40 }}
-            onClick={() => {
-              if (onReopenChecklist) {
-                onReopenChecklist();
-              } else {
-                setSetupChecklistDismissed(false);
-              }
-              setMsg("Setup checklist reopened on Home.");
-            }}
-          >
-            Reopen checklist
-          </button>
-        </div>
-      </section>
-
       {/* Security & Privacy (Staff mode + App Lock PIN grouped cleanly) */}
       <section className="surface stack" style={{ gap: securityOpen ? 12 : 0 }}>
         <button
@@ -4047,6 +4020,31 @@ export const SettingsPage = memo(function SettingsPage({
           </div>
         </Sheet>
       )}
+
+      {/* Secondary utility: Setup checklist (kept at bottom of Settings) */}
+      <section className="surface between" style={{ flexWrap: "wrap", gap: 10, padding: "12px 16px" }}>
+        <div>
+          <strong style={{ fontSize: 13.5, display: "block" }}>Setup checklist</strong>
+          <small className="muted">
+            Reopen the getting-started checklist on Home.
+          </small>
+        </div>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ minHeight: 40 }}
+          onClick={() => {
+            if (onReopenChecklist) {
+              onReopenChecklist();
+            } else {
+              setSetupChecklistDismissed(false);
+            }
+            setMsg("Setup checklist reopened on Home.");
+          }}
+        >
+          Reopen checklist
+        </button>
+      </section>
     </div>
   );
 });

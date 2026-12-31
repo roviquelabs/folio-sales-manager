@@ -10,6 +10,7 @@ import {
   useTransition,
 } from "react";
 import {
+  ArrowLeft,
   Building2,
   ChevronRight,
   Home,
@@ -60,6 +61,11 @@ import {
   isSetupChecklistDismissed,
   setSetupChecklistDismissed,
 } from "./core/helpContent.ts";
+import {
+  popNavRoute,
+  pushNavRoute,
+  type NavRoute,
+} from "./core/navHistory.ts";
 import {
   PRIMARY_MOBILE_TABS,
   resolveSwipeDirection,
@@ -292,6 +298,7 @@ export function App() {
     isSetupChecklistDismissed(),
   );
   const [checklistShowWhenComplete, setChecklistShowWhenComplete] = useState(false);
+  const [navHistory, setNavHistory] = useState<NavRoute[]>([]);
   const swipeStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const [activeId, setActiveId] = useState(
     () => localStorage.getItem("ledgerlyBookId") || "",
@@ -689,12 +696,31 @@ export function App() {
     });
   }, [book, deferredQuery]);
 
+  const currentRoute: NavRoute = showMore ? "More" : tab;
+
   const switchTab = useCallback((nextTab: Tab) => {
+    setNavHistory((prev) => pushNavRoute(prev, currentRoute, nextTab));
     setQuery("");
     setSearchLimit(40);
     setShowMore(false);
     startTransition(() => setTab(nextTab));
-  }, []);
+  }, [currentRoute]);
+
+  const openMorePage = useCallback(() => {
+    setNavHistory((prev) => pushNavRoute(prev, currentRoute, "More"));
+    setShowMore(true);
+  }, [currentRoute]);
+
+  const goBack = useCallback(() => {
+    const { previous, stack } = popNavRoute(navHistory);
+    setNavHistory(stack);
+    if (previous === "More") {
+      setShowMore(true);
+    } else {
+      setShowMore(false);
+      startTransition(() => setTab(previous));
+    }
+  }, [navHistory]);
 
   const openComposer = useCallback(
     (mode: ComposerMode, defaultSupplierId?: string) => {
@@ -1591,7 +1617,7 @@ export function App() {
             const next = stepPrimaryTab(current, dir);
             if (next === current) return;
             if (next === "More") {
-              setShowMore(true);
+              openMorePage();
             } else {
               setShowMore(false);
               startTransition(() => setTab(next));
@@ -1855,17 +1881,34 @@ export function App() {
                 </section>
               )}
               <Suspense fallback={<PageSkeleton />}>
-              {showMore ? (
-                <div className="stack" style={{ gap: 14 }}>
-                  <div className="between" style={{ gap: 10 }}>
-                    <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>More</h2>
+              {!showMore &&
+                navHistory[navHistory.length - 1] === "More" &&
+                (tab === "Money" || tab === "Settings" || tab === "Support" || tab === "About") && (
+                  <div style={{ marginBottom: 4 }}>
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost"
-                      onClick={() => setShowMore(false)}
+                      onClick={goBack}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 6, paddingLeft: 4 }}
                     >
-                      Done
+                      <ArrowLeft size={16} aria-hidden="true" />
+                      Back to More
                     </button>
+                  </div>
+                )}
+              {showMore ? (
+                <div className="stack" style={{ gap: 14 }}>
+                  <div className="between" style={{ gap: 10 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={goBack}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 6, paddingLeft: 4 }}
+                    >
+                      <ArrowLeft size={16} aria-hidden="true" />
+                      Back
+                    </button>
+                    <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, flex: 1 }}>More</h2>
                   </div>
 
                   <section className="surface" style={{ padding: 6 }}>
