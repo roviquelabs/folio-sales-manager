@@ -249,6 +249,9 @@ export const HomePage = memo(function HomePage({
   checklistDismissed: checklistDismissedProp,
   checklistShowWhenComplete = false,
   onDismissChecklist,
+  period,
+  periods,
+  onChangePeriod,
 }: {
   book: LedgerBook;
   summary: ReturnType<typeof computeSummary>;
@@ -260,6 +263,9 @@ export const HomePage = memo(function HomePage({
   checklistDismissed?: boolean;
   checklistShowWhenComplete?: boolean;
   onDismissChecklist?: () => void;
+  period?: string;
+  periods?: readonly string[];
+  onChangePeriod?: (period: string) => void;
 }) {
   const ccy = book.profile.currency;
   const purchaseBillIds = new Set(
@@ -342,21 +348,35 @@ export const HomePage = memo(function HomePage({
             Here&apos;s how your business is doing right now.
           </p>
         </div>
-        <div className="leadora-quick-stats" aria-label="Quick metrics">
-          <div className="leadora-qstat">
-            <strong>{summary.periodTx.length}</strong>
-            <span>entries</span>
-          </div>
-          {!staffMode && (
+        <div className="leadora-hero-right">
+          <div className="leadora-quick-stats" aria-label="Quick metrics">
             <div className="leadora-qstat">
-              <strong>{marginPct}%</strong>
-              <span>margin</span>
+              <strong>{summary.periodTx.length}</strong>
+              <span>entries</span>
             </div>
-          )}
-          <div className="leadora-qstat">
-            <strong>{dueList.length}</strong>
-            <span>unpaid</span>
+            {!staffMode && (
+              <div className="leadora-qstat">
+                <strong>{marginPct}%</strong>
+                <span>margin</span>
+              </div>
+            )}
+            <div className="leadora-qstat">
+              <strong>{dueList.length}</strong>
+              <span>unpaid</span>
+            </div>
           </div>
+          {period && periods && onChangePeriod && (
+            <select
+              className="leadora-period-inline"
+              aria-label="Home period"
+              value={period}
+              onChange={(e) => onChangePeriod(e.target.value)}
+            >
+              {periods.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 

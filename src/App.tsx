@@ -1743,7 +1743,7 @@ export function App() {
           {/* Connection status lives compactly in the top header SyncBadge to keep the dashboard calm and uncluttered. */}
 
           {!showMore && (
-          <div className="page-head">
+          <div className={`page-head${tab === "Home" && !searching ? " page-head-home" : ""}`}>
             <div>
               <h1>
                 {searching
@@ -1936,6 +1936,7 @@ export function App() {
                 </section>
               )}
               <Suspense fallback={<PageSkeleton />}>
+              <div key={showMore ? "More" : tab} className="page-transition">
               {!showMore &&
                 navHistory[navHistory.length - 1] === "More" &&
                 (tab === "Money" || tab === "Settings" || tab === "Support" || tab === "About") && (
@@ -2168,6 +2169,9 @@ export function App() {
                   hasDriveSession={Boolean(session)}
                   checklistDismissed={checklistDismissed}
                   checklistShowWhenComplete={checklistShowWhenComplete}
+                  period={period}
+                  periods={PERIODS}
+                  onChangePeriod={(p) => setPeriod(p as Period)}
                   onDismissChecklist={() => {
                     setChecklistDismissed(true);
                     setChecklistShowWhenComplete(false);
@@ -2474,6 +2478,7 @@ export function App() {
               ) : (
                 <AboutPage />
               )}
+              </div>
             </Suspense>
             </>
           )}
