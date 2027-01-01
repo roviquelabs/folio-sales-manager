@@ -1,5 +1,6 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
@@ -11,6 +12,7 @@ import {
   CreditCard,
   Download,
   Globe,
+  Layers,
   Lock,
   LogOut,
   Mail,
@@ -1389,8 +1391,62 @@ export const SalesPage = memo(function SalesPage({
     );
   }
 
+  const salesTotals = useMemo(
+    () =>
+      salesRows.reduce(
+        (acc, t) => {
+          if (t.status === "Returned") return acc;
+          acc.total += t.totalMinor;
+          acc.paid += t.paidMinor;
+          acc.due += Math.max(0, t.totalMinor - t.paidMinor);
+          return acc;
+        },
+        { total: 0, paid: 0, due: 0 },
+      ),
+    [salesRows],
+  );
+
   return (
-    <div className="stack" style={{ gap: 16 }}>
+    <div className="stack" style={{ gap: 14 }}>
+      <div className="ref-kpi-row">
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Total sales</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><ShoppingBag size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value"><CompactAmount minor={salesTotals.total} currency={ccy} /></strong>
+          <span className="ref-kpi-pill good">{salesRows.length} records</span>
+        </div>
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Collected</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><CheckCircle2 size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value"><CompactAmount minor={salesTotals.paid} currency={ccy} /></strong>
+          <span className="ref-kpi-pill good">
+            {salesTotals.total > 0 ? `${Math.round((salesTotals.paid / salesTotals.total) * 100)}% paid` : "Settled"}
+          </span>
+        </div>
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Due balance</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><ArrowDownLeft size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value"><CompactAmount minor={salesTotals.due} currency={ccy} /></strong>
+          <span className={`ref-kpi-pill ${salesTotals.due > 0 ? "warn" : "good"}`}>
+            {salesTotals.due > 0 ? "Outstanding" : "All settled"}
+          </span>
+        </div>
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Customers</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><Users size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value">{customerLedgers.length}</strong>
+          <span className="ref-kpi-pill good">Active accounts</span>
+        </div>
+      </div>
+
       <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
         <div className="strip">
           {view === "Sales" ? (
@@ -1895,9 +1951,57 @@ export const StockPage = memo(function StockPage({
   const pagedGroups = groupedProducts.slice(0, limit);
   const pagedProducts = visibleProducts.slice(0, limit);
 
+  const totalUnits = useMemo(
+    () => book.products.filter((p) => !p.archived).reduce((s, p) => s + (p.trackStock ? p.stock : 0), 0),
+    [book.products],
+  );
+  const stockValueMinor = useMemo(
+    () => book.products.filter((p) => !p.archived).reduce((s, p) => s + (p.trackStock ? Math.max(0, p.stock) * p.costMinor : 0), 0),
+    [book.products],
+  );
+
   return (
-    <div className="stack" style={{ gap: 16 }}>
-      <div className="between" style={{ flexWrap: "wrap" }}>
+    <div className="stack" style={{ gap: 14 }}>
+      <div className="ref-kpi-row">
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Active products</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><Package size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value">{book.products.filter((p) => !p.archived).length}</strong>
+          <span className="ref-kpi-pill good">Catalog items</span>
+        </div>
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Low stock</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><AlertTriangle size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value">{lowCount}</strong>
+          <span className={`ref-kpi-pill ${lowCount > 0 ? "warn" : "good"}`}>
+            {lowCount > 0 ? "Needs restock" : "Healthy"}
+          </span>
+        </div>
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Units in stock</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><Layers size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value">{totalUnits}</strong>
+          <span className="ref-kpi-pill good">Tracked units</span>
+        </div>
+        {!staffMode && (
+          <div className="ref-kpi-card" style={{ cursor: "default" }}>
+            <div className="between" style={{ width: "100%", alignItems: "center" }}>
+              <span className="ref-kpi-label">Stock value</span>
+              <span className="ref-kpi-icon" aria-hidden="true"><Sparkles size={14} /></span>
+            </div>
+            <strong className="ref-kpi-value"><CompactAmount minor={stockValueMinor} currency={ccy} /></strong>
+            <span className="ref-kpi-pill good">At cost</span>
+          </div>
+        )}
+      </div>
+
+      <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
         <div className="strip">
           <button
             type="button"
@@ -1926,17 +2030,13 @@ export const StockPage = memo(function StockPage({
             </button>
           )}
         </div>
-        {lowCount > 0 && (
-          <span className="badge warn">{lowCount} low stock</span>
-        )}
+        <SegmentedControl
+          label="Stock view"
+          options={onSaveBook && !staffMode ? ["Catalog", "Movements", "CSV Import"] : ["Catalog", "Movements"]}
+          value={stockTab}
+          onChange={(v) => setStockTab(v as "Catalog" | "Movements" | "CSV Import")}
+        />
       </div>
-
-      <SegmentedControl
-        label="Stock view"
-        options={onSaveBook && !staffMode ? ["Catalog", "Movements", "CSV Import"] : ["Catalog", "Movements"]}
-        value={stockTab}
-        onChange={(v) => setStockTab(v as "Catalog" | "Movements" | "CSV Import")}
-      />
 
       {stockTab === "Movements" ? (
         <StockLedgerView book={book} />
@@ -2444,7 +2544,46 @@ export const MoneyPage = memo(function MoneyPage({
   const visibleParties = book.parties.slice(0, partyLimit);
 
   return (
-    <div className="stack" style={{ gap: 16 }}>
+    <div className="stack" style={{ gap: 14 }}>
+      <div className="ref-kpi-row">
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Net revenue</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><ArrowUpRight size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value"><CompactAmount minor={summary.revenueMinor} currency={ccy} /></strong>
+          <span className="ref-kpi-pill good">{summary.periodTx.length} entries</span>
+        </div>
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Expenses</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><ArrowDownLeft size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value"><CompactAmount minor={summary.expensesMinor} currency={ccy} /></strong>
+          <span className="ref-kpi-pill warn">{expenses.length} items</span>
+        </div>
+        {!staffMode && (
+          <div className="ref-kpi-card" style={{ cursor: "default" }}>
+            <div className="between" style={{ width: "100%", alignItems: "center" }}>
+              <span className="ref-kpi-label">Net profit</span>
+              <span className="ref-kpi-icon" aria-hidden="true"><Sparkles size={14} /></span>
+            </div>
+            <strong className="ref-kpi-value"><CompactAmount minor={summary.netProfitMinor} currency={ccy} /></strong>
+            <span className={`ref-kpi-pill ${summary.netProfitMinor >= 0 ? "good" : "bad"}`}>
+              {summary.revenueMinor > 0 ? `${Math.round((summary.netProfitMinor / summary.revenueMinor) * 100)}% margin` : "Period net"}
+            </span>
+          </div>
+        )}
+        <div className="ref-kpi-card" style={{ cursor: "default" }}>
+          <div className="between" style={{ width: "100%", alignItems: "center" }}>
+            <span className="ref-kpi-label">Cash &amp; Bank</span>
+            <span className="ref-kpi-icon" aria-hidden="true"><CreditCard size={14} /></span>
+          </div>
+          <strong className="ref-kpi-value"><CompactAmount minor={summary.cashTotalMinor} currency={ccy} /></strong>
+          <span className="ref-kpi-pill good">Live balance</span>
+        </div>
+      </div>
+
       <div className="strip">
         <button
           type="button"

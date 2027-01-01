@@ -3813,7 +3813,7 @@ html.dark .brand-wordmark .logo-light {
 /* Crisp compact sidebar width matching reference */
 @media (min-width: 901px) {
   .app-shell {
-    grid-template-columns: 236px minmax(0, 1fr);
+    grid-template-columns: 212px minmax(0, 1fr);
   }
   .sidebar {
     padding: 18px 14px;
@@ -4251,6 +4251,13 @@ html.dark .brand-wordmark .logo-light {
   /* Collapse redundant Home page-head on desktop — breadcrumb is in topbar
      and Period sits inline beside the greeting quick stats, freeing ~72px
      so the full dashboard fits naturally in one viewport! */
+  .topbar {
+    min-height: 54px;
+    padding: 8px 20px;
+  }
+  .page-head {
+    margin-bottom: 0;
+  }
   .page-head-home {
     display: none;
   }
@@ -4286,13 +4293,30 @@ html.dark .brand-wordmark .logo-light {
 
 @media (min-width: 901px) and (max-height: 780px) {
   .chart-stage {
-    height: 152px;
+    height: 132px;
   }
   .leadora-greeting {
-    font-size: 24px;
+    font-size: 22px;
+  }
+  .leadora-subtitle {
+    margin-top: 2px;
+    font-size: 12.5px;
+  }
+  .page-wrap {
+    padding: 10px 22px 28px;
+    gap: 10px;
+  }
+  .chart-card,
+  .snapshot-card {
+    padding: 14px 18px;
+    gap: 10px;
+  }
+  .ref-kpi-card {
+    padding: 11px 14px;
+    gap: 4px;
   }
   .ref-kpi-value {
-    font-size: 22px;
+    font-size: 21px;
   }
 }
 
