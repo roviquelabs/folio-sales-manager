@@ -3580,6 +3580,167 @@ html.dark .brand-wordmark .logo-light {
   }
 }
 
+/* =====================================================================
+ * Executive Reference Redesign — Logistics / Leadora Layout & Surfaces
+ * ===================================================================== */
+
+/* Subtle crisp sidebar rail matching reference */
+.sidebar {
+  background: #fafbfc;
+  border-right: 1px solid #eaecf0;
+}
+.dark .sidebar {
+  background: #0f1115;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+}
+.sidebar-nav .nav-btn {
+  border-radius: 999px !important;
+  min-height: 42px;
+  padding: 0 14px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.sidebar-nav .nav-btn[aria-current="page"] {
+  background: #14161a;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+}
+.dark .sidebar-nav .nav-btn[aria-current="page"] {
+  background: #0a84ff;
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(10, 132, 255, 0.36);
+}
+
+/* Signature 4-Column Executive KPI Row */
+.ref-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+}
+.ref-kpi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.03);
+  transition: transform 150ms var(--spring), border-color 150ms ease, box-shadow 150ms ease;
+}
+.ref-kpi-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  transform: translateY(-1px);
+}
+.dark .ref-kpi-card:hover {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+.ref-kpi-card:active {
+  transform: scale(0.985);
+}
+.ref-kpi-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ref-kpi-icon {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--subtle);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.ref-kpi-card:hover .ref-kpi-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ref-kpi-value {
+  font-size: clamp(20px, 2.2vw, 28px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1023px) {
+  .ref-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .ref-kpi-card {
+    padding: 14px 15px;
+    border-radius: 18px;
+    gap: 10px;
+  }
+  .ref-kpi-icon {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+  .ref-kpi-value {
+    font-size: clamp(17px, 4.8vw, 22px);
+  }
+}
+
+/* Circular row icons across Sales, Purchases, Customers, Stock & Recent activity */
+.row-icon {
+  border-radius: 50% !important;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+}
+
+/* Airy clean card surfaces matching reference */
+.surface,
+.chart-card,
+.kpi-tile {
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.03);
+}
+.dark .surface,
+.dark .chart-card,
+.dark .kpi-tile {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+/* Clean rounded white topbar pill matching reference */
+.search-pill {
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+}
+.dark .search-pill {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
 /* Minimal Blue & Dark-Grey Executive Reference Polish */
 :root {
   --bg: #f6f7f9;

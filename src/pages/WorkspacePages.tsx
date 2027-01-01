@@ -88,7 +88,7 @@ import {
   type PreMigrationBackup,
 } from "../storage/idb.ts";
 import { googleConfigured, type DriveSession } from "../storage/drive.ts";
-import { AnimatedNumber, SegmentedControl, Sheet } from "../components/UI.tsx";
+import { SegmentedControl, Sheet } from "../components/UI.tsx";
 import { ReminderSheet } from "../components/ReminderSheet.tsx";
 import { SetupChecklist } from "../components/SetupChecklist.tsx";
 import {
@@ -341,41 +341,49 @@ export const HomePage = memo(function HomePage({
         </button>
       </div>
 
-      <div className="hero-grid">
-        <TransactionsChart
-          currency={ccy}
-          series={summary.series}
-          channels={summary.channels}
-          totals={{
-            ...summary,
-            txCount: summary.periodTx.length,
-          }}
-          onNewSale={() => onOpenComposer("Sale")}
-          onOpenMoney={() => onNavigate("Money")}
-        />
-
-        <div className="kpi-grid">
-          {tiles.map((t, i) => (
-            <button
-              key={t.label}
-              type="button"
-              className="kpi-tile"
-              style={{ animationDelay: `${i * 45}ms` }}
-              onClick={() => onNavigate(t.tab)}
-            >
-              <div className="between" style={{ width: "100%" }}>
-                <span className="muted" style={{ fontWeight: 600 }}>
-                  {t.label}
-                </span>
-                <ArrowUpRight size={15} style={{ color: "var(--ink-3)" }} />
-              </div>
-              <strong>
-                <AnimatedNumber value={t.value} format={(n) => formatMoney(n, ccy)} />
-              </strong>
-            </button>
-          ))}
-        </div>
+      {/* Reference Executive 4-column KPI Row */}
+      <div className="ref-kpi-row">
+        {tiles.map((t, i) => (
+          <button
+            key={t.label}
+            type="button"
+            className="ref-kpi-card"
+            style={{ animationDelay: `${i * 40}ms` }}
+            onClick={() => onNavigate(t.tab)}
+          >
+            <div className="between" style={{ width: "100%", alignItems: "center", gap: 8 }}>
+              <span className="ref-kpi-label">{t.label}</span>
+              <span className="ref-kpi-icon" aria-hidden="true">
+                {t.label === "Receivable" ? (
+                  <ArrowDownLeft size={16} />
+                ) : t.label === "Gross profit" ? (
+                  <Sparkles size={15} />
+                ) : t.label === "Inventory" ? (
+                  <Package size={15} />
+                ) : (
+                  <CreditCard size={15} />
+                )}
+              </span>
+            </div>
+            <strong className="ref-kpi-value">
+              <CompactAmount minor={t.value} currency={ccy} />
+            </strong>
+          </button>
+        ))}
       </div>
+
+      {/* Full-width Executive Analytics Chart Card */}
+      <TransactionsChart
+        currency={ccy}
+        series={summary.series}
+        channels={summary.channels}
+        totals={{
+          ...summary,
+          txCount: summary.periodTx.length,
+        }}
+        onNewSale={() => onOpenComposer("Sale")}
+        onOpenMoney={() => onNavigate("Money")}
+      />
 
       <div className="split-2">
         <section className="surface">
