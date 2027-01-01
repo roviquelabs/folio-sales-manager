@@ -176,7 +176,7 @@ export const TransactionsChart = memo(function TransactionsChart({
   const activeValue = active ? pointValue(active) : null;
 
   // Primary KPI headline stays strictly decoupled from chart scrubbing
-  const stroke = headlineTotal < 0 ? "var(--red)" : "var(--ink)";
+  const stroke = headlineTotal < 0 ? "var(--red)" : "var(--accent)";
 
   const axisLabels = useMemo(() => {
     if (!visible.length) return [];
@@ -311,7 +311,7 @@ export const TransactionsChart = memo(function TransactionsChart({
                     style={{
                       left: `${xPct}%`,
                       top: `${yPct}%`,
-                      background: activeValue < 0 ? "var(--red)" : "var(--ink)",
+                      background: activeValue < 0 ? "var(--red)" : "var(--accent)",
                     }}
                     aria-hidden="true"
                   />
@@ -329,7 +329,7 @@ export const TransactionsChart = memo(function TransactionsChart({
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 7, color: "var(--ink-2)" }}>
                         <span
                           className="chart-tooltip-swatch"
-                          style={{ background: activeValue < 0 ? "var(--red)" : "var(--ink)" }}
+                          style={{ background: activeValue < 0 ? "var(--red)" : "var(--accent)" }}
                           aria-hidden="true"
                         />
                         {metric}
