@@ -753,6 +753,10 @@ export function App() {
   }, [currentRoute]);
 
   const goBack = useCallback(() => {
+    if (showReceivables) {
+      setShowReceivables(false);
+      return;
+    }
     const { previous, stack } = popNavRoute(navHistory);
     setNavHistory(stack);
     if (previous === "More") {
@@ -761,7 +765,7 @@ export function App() {
       setShowMore(false);
       startTransition(() => setTab(previous));
     }
-  }, [navHistory]);
+  }, [navHistory, showReceivables]);
 
   const openComposer = useCallback(
     (mode: ComposerMode, defaultSupplierId?: string) => {
@@ -981,7 +985,8 @@ export function App() {
         setEditingProduct(undefined);
         setEditingParty(undefined);
         setEditingTx(undefined);
-      } else if (showMore) setShowMore(false);
+      } else if (showReceivables) setShowReceivables(false);
+      else if (showMore) setShowMore(false);
     };
     const onBackButton = (e: Event) => {
       if (
@@ -990,6 +995,7 @@ export function App() {
         showTrash ||
         selectedTx ||
         composer ||
+        showReceivables ||
         showMore ||
         showAdmin ||
         showTour
@@ -1004,7 +1010,8 @@ export function App() {
           setEditingProduct(undefined);
           setEditingParty(undefined);
           setEditingTx(undefined);
-        } else if (showMore) setShowMore(false);
+        } else if (showReceivables) setShowReceivables(false);
+        else if (showMore) setShowMore(false);
         else if (showAdmin) setShowAdmin(false);
         else if (showTour) setShowTour(false);
       }
@@ -1015,7 +1022,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("backbutton", onBackButton);
     };
-  }, [showPlans, showConflicts, showTrash, selectedTx, composer, showMore, showAdmin, showTour]);
+  }, [showPlans, showConflicts, showTrash, selectedTx, composer, showReceivables, showMore, showAdmin, showTour]);
 
   useEffect(() => {
     // Handle OAuth redirect callback status params cleanly without leaving them in the URL
