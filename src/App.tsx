@@ -1753,7 +1753,9 @@ export function App() {
               <p className="muted" style={{ margin: "4px 0 0" }}>
                 {searching
                   ? `${filteredSearch.length} matching entries`
-                  : `${book.profile.name} · ${period}`}
+                  : tab === "Home"
+                    ? period
+                    : `${book.profile.name} · ${period}`}
               </p>
             </div>
 

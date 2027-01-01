@@ -2036,39 +2036,44 @@ html.dark .brand-wordmark .logo-light {
   }
 }
 
-/* Smooth Brand & Liquid Progress Loaders */
+/* Smooth Brand & Light-Blue Liquid Loaders */
 .folio-loader {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 16px;
-  padding: 28px 20px;
-  animation: riseIn 0.45s var(--spring) backwards;
+  padding: 32px 24px;
+  animation: riseIn 0.36s var(--spring) backwards;
 }
 
 .folio-loader.compact {
-  min-height: 220px;
+  min-height: 180px;
   gap: 12px;
+  padding: 20px 16px;
 }
 
 .folio-loader-orb {
   position: relative;
-  width: 76px;
-  height: 76px;
+  width: 72px;
+  height: 72px;
   border-radius: 22px;
   display: grid;
   place-items: center;
-  padding: 12px;
+  padding: 13px;
   background: var(--glass-strong);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
-  box-shadow: var(--shadow-float);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 12px 32px rgba(59, 130, 246, 0.14),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+  will-change: transform;
 }
 
 .folio-loader.compact .folio-loader-orb {
-  width: 54px;
-  height: 54px;
+  width: 52px;
+  height: 52px;
   border-radius: 16px;
   padding: 9px;
 }
@@ -2081,18 +2086,19 @@ html.dark .brand-wordmark .logo-light {
   padding: 2px;
   background: conic-gradient(
     from 0deg,
-    var(--accent),
-    #00c7be,
-    var(--green) 38%,
-    transparent 65%,
-    transparent
+    var(--accent) 0deg,
+    #60a5fa 72deg,
+    rgba(96, 165, 250, 0.18) 160deg,
+    transparent 240deg,
+    transparent 360deg
   );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  animation: spinSlow 1.65s linear infinite;
+  animation: spinSlow 1.45s linear infinite;
+  will-change: transform;
 }
 
 .folio-loader-orb img {
@@ -2100,37 +2106,51 @@ html.dark .brand-wordmark .logo-light {
   height: 100%;
   object-fit: contain;
   animation: folioFloat 2.4s ease-in-out infinite;
+  will-change: transform;
 }
 
 .folio-loader-track {
   position: relative;
-  width: 144px;
-  height: 3.5px;
+  width: 136px;
+  height: 3px;
   border-radius: 999px;
-  background: var(--line-strong);
+  background: var(--accent-soft);
   overflow: hidden;
 }
 
 .folio-loader.compact .folio-loader-track {
-  width: 112px;
-  height: 3px;
+  width: 104px;
+  height: 2.5px;
 }
 
 .folio-loader-beam {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 48%;
+  width: 44%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), #00c7be);
-  animation: folioSlide 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  background: linear-gradient(90deg, transparent, var(--accent), #60a5fa, transparent);
+  animation: folioSlide 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  will-change: transform;
 }
 
 .folio-loader-label {
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: var(--text-caption);
   font-weight: 500;
   letter-spacing: -0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folio-loader-orb::before,
+  .folio-loader-orb img,
+  .folio-loader-beam {
+    animation: none;
+  }
+  .folio-loader-beam {
+    left: 28%;
+    width: 44%;
+  }
 }
 
 .top-progress {
@@ -4008,14 +4028,20 @@ html.dark .brand-wordmark .logo-light {
     min-height: 36px;
   }
 
-  /* Avoid repeating Home + Business name twice on small screens */
+  /* Restore Home greeting cleanly on mobile without repeating business name */
   .leadora-hero-head {
     padding: 0;
-    gap: 8px;
+    gap: 10px;
   }
-  .leadora-greeting,
+  .leadora-greeting {
+    display: block;
+    font-size: clamp(19px, 5vw, 22px);
+    line-height: 1.22;
+  }
   .leadora-subtitle {
-    display: none;
+    display: block;
+    margin-top: 2px;
+    font-size: 12.5px;
   }
   .leadora-quick-stats {
     width: 100%;
@@ -4062,29 +4088,39 @@ html.dark .brand-wordmark .logo-light {
     padding: 1px 7px;
   }
 
-  /* Sleeker 54px floating circular bottom dock (44px touch targets) */
+  /* Breathing-room floating circular glass dock (comfortable 48px touch targets) */
   .mobile-dock {
-    height: 54px;
-    padding: 4px 6px;
-    gap: 4px;
-    bottom: max(10px, env(safe-area-inset-bottom));
+    height: 62px;
+    padding: 6px 10px;
+    gap: 8px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-width: calc(100vw - 20px);
   }
   .mobile-dock button {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
-    flex: 0 0 44px;
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
+    flex: 0 0 48px;
+    transition:
+      background-color 180ms var(--ease-apple),
+      color 180ms var(--ease-apple),
+      transform 140ms var(--ease-apple),
+      box-shadow 180ms var(--ease-apple);
   }
   .mobile-dock button svg {
-    width: 19px;
-    height: 19px;
+    width: 22px;
+    height: 22px;
+    stroke-width: 1.9;
+  }
+  .mobile-dock button[aria-current="page"] svg {
+    stroke-width: 2.2;
   }
 
-  /* Calmer 48px FAB sitting cleanly above the sleeker dock */
+  /* Calmer 48px FAB sitting cleanly above the 62px dock */
   .fab-cluster {
-    right: 12px;
-    bottom: calc(74px + env(safe-area-inset-bottom));
+    right: 14px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
     gap: 8px;
   }
   .fab-primary {
@@ -4103,7 +4139,7 @@ html.dark .brand-wordmark .logo-light {
 
   /* Guarantee zero bottom obstruction when scrolling */
   .page-wrap {
-    padding: 8px 12px calc(148px + env(safe-area-inset-bottom));
+    padding: 8px 12px calc(156px + env(safe-area-inset-bottom));
     gap: 12px;
   }
 }
@@ -4112,9 +4148,26 @@ html.dark .brand-wordmark .logo-light {
   .ref-kpi-card {
     padding: 10px 11px;
   }
+  .segmented button {
+    font-size: 11px;
+    padding: 0 4px;
+    letter-spacing: -0.01em;
+  }
   .mobile-dock {
-    gap: 2px;
-    padding: 4px;
+    height: 58px;
+    gap: 6px;
+    padding: 5px 8px;
+  }
+  .mobile-dock button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex: 0 0 44px;
+  }
+  .mobile-dock button svg {
+    width: 20px;
+    height: 20px;
   }
 }
 
@@ -4201,7 +4254,7 @@ small {
     padding: var(--sp-2);
   }
   .page-wrap {
-    padding: var(--sp-1) var(--sp-2) calc(148px + env(safe-area-inset-bottom));
+    padding: var(--sp-1) var(--sp-2) calc(156px + env(safe-area-inset-bottom));
     gap: var(--sp-2);
   }
 }
@@ -4278,8 +4331,8 @@ small {
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgba(0, 122, 255, 0.2) 0%,
-    rgba(52, 199, 89, 0.08) 38%,
+    rgba(59, 130, 246, 0.22) 0%,
+    rgba(96, 165, 250, 0.09) 40%,
     transparent 70%
   );
   filter: blur(28px);
@@ -4291,8 +4344,8 @@ small {
 .dark .splash-aura {
   background: radial-gradient(
     circle,
-    rgba(10, 132, 255, 0.28) 0%,
-    rgba(48, 209, 88, 0.1) 40%,
+    rgba(96, 165, 250, 0.26) 0%,
+    rgba(59, 130, 246, 0.1) 42%,
     transparent 72%
   );
 }
@@ -4405,7 +4458,7 @@ small {
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #007aff, #34c759);
+  background: linear-gradient(90deg, var(--accent), #60a5fa);
   transform-origin: left center;
   transform: scaleX(0);
   animation: splashProgress 940ms cubic-bezier(0.22, 1, 0.36, 1) 520ms forwards;

@@ -360,57 +360,7 @@ export const HomePage = memo(function HomePage({
         </div>
       </div>
 
-      {/* Clean 4-column KPI Cards — monetary value first, zero decorative noise */}
-      <div className="ref-kpi-row">
-        {tiles.map((t, i) => {
-          const pillText =
-            t.label === "Receivable"
-              ? dueList.length > 0
-                ? `${dueList.length} due`
-                : "Settled"
-              : t.label === "Gross profit"
-                ? `${marginPct}% margin`
-                : t.label === "Inventory"
-                  ? `${book.products.filter((p) => !p.archived).length} items`
-                  : "Live balance";
-          const pillTone =
-            t.label === "Receivable" && dueList.length > 0
-              ? "warn"
-              : t.value < 0
-                ? "bad"
-                : "good";
-          return (
-            <button
-              key={t.label}
-              type="button"
-              className="ref-kpi-card"
-              style={{ animationDelay: `${i * 40}ms` }}
-              onClick={() => onNavigate(t.tab)}
-            >
-              <div className="between" style={{ width: "100%", alignItems: "center", gap: 8 }}>
-                <span className="ref-kpi-label">{t.label}</span>
-                <span className="ref-kpi-icon" aria-hidden="true">
-                  {t.label === "Receivable" ? (
-                    <ArrowDownLeft size={15} />
-                  ) : t.label === "Gross profit" ? (
-                    <Sparkles size={14} />
-                  ) : t.label === "Inventory" ? (
-                    <Package size={14} />
-                  ) : (
-                    <CreditCard size={14} />
-                  )}
-                </span>
-              </div>
-              <strong className="ref-kpi-value">
-                <CompactAmount minor={t.value} currency={ccy} />
-              </strong>
-              <span className={`ref-kpi-pill ${pillTone}`}>{pillText}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Leadora-style 2-Column Main Stage: Analytics Chart (left) + Business Snapshot (right) */}
+      {/* Chart-First Main Stage: Analytics Chart (left) + Quick Actions & Summary (right) */}
       <div className="leadora-main-stage">
         <TransactionsChart
           currency={ccy}
@@ -501,6 +451,56 @@ export const HomePage = memo(function HomePage({
             </>
           )}
         </aside>
+      </div>
+
+      {/* Supporting 4-column KPI Cards — monetary value first, zero decorative noise */}
+      <div className="ref-kpi-row">
+        {tiles.map((t, i) => {
+          const pillText =
+            t.label === "Receivable"
+              ? dueList.length > 0
+                ? `${dueList.length} due`
+                : "Settled"
+              : t.label === "Gross profit"
+                ? `${marginPct}% margin`
+                : t.label === "Inventory"
+                  ? `${book.products.filter((p) => !p.archived).length} items`
+                  : "Live balance";
+          const pillTone =
+            t.label === "Receivable" && dueList.length > 0
+              ? "warn"
+              : t.value < 0
+                ? "bad"
+                : "good";
+          return (
+            <button
+              key={t.label}
+              type="button"
+              className="ref-kpi-card"
+              style={{ animationDelay: `${i * 40}ms` }}
+              onClick={() => onNavigate(t.tab)}
+            >
+              <div className="between" style={{ width: "100%", alignItems: "center", gap: 8 }}>
+                <span className="ref-kpi-label">{t.label}</span>
+                <span className="ref-kpi-icon" aria-hidden="true">
+                  {t.label === "Receivable" ? (
+                    <ArrowDownLeft size={15} />
+                  ) : t.label === "Gross profit" ? (
+                    <Sparkles size={14} />
+                  ) : t.label === "Inventory" ? (
+                    <Package size={14} />
+                  ) : (
+                    <CreditCard size={14} />
+                  )}
+                </span>
+              </div>
+              <strong className="ref-kpi-value">
+                <CompactAmount minor={t.value} currency={ccy} />
+              </strong>
+              <span className={`ref-kpi-pill ${pillTone}`}>{pillText}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="split-2">
