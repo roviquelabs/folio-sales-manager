@@ -2020,8 +2020,8 @@ export function Composer({
       )}
 
       {(mode === "Sale" || mode === "Order" || mode === "Purchase") && book && (
-        <div className={mode === "Sale" || mode === "Order" ? "sale-workspace" : "stack"}>
-          <div className={mode === "Sale" || mode === "Order" ? "sale-ws-left stack" : "stack"}>
+        <div className="sale-workspace">
+          <div className="sale-ws-left stack">
           <div className="form-grid">
             <label className="field">
               Date
@@ -2987,19 +2987,17 @@ export function Composer({
           </div>
           </div>
 
-          <div className={mode === "Sale" || mode === "Order" ? "sale-ws-right stack" : "stack"}>
-          {(mode === "Sale" || mode === "Order") && (
-            <div className="between" style={{ gap: 8 }}>
-              <strong style={{ fontSize: 13.5 }}>
-                Cart · {lines.length} {lines.length === 1 ? "item" : "items"}
-              </strong>
-              <span className="badge accent" style={{ fontSize: 11, fontVariantNumeric: "tabular-nums" }}>
-                {formatMoney(liveTotalMinor, ccy)}
-              </span>
-            </div>
-          )}
-          <div className={mode === "Sale" || mode === "Order" ? "sale-ws-cart-items stack" : "stack"}>
-          {(mode === "Sale" || mode === "Order") && lines.length === 0 && (
+          <div className="sale-ws-right stack">
+          <div className="between" style={{ gap: 8 }}>
+            <strong style={{ fontSize: 13.5 }}>
+              {mode === "Purchase" ? "Items" : "Cart"} · {lines.length} {lines.length === 1 ? "item" : "items"}
+            </strong>
+            <span className="badge accent" style={{ fontSize: 11, fontVariantNumeric: "tabular-nums" }}>
+              {formatMoney(liveTotalMinor, ccy)}
+            </span>
+          </div>
+          <div className="sale-ws-cart-items stack">
+          {lines.length === 0 && (
             <div
               className="surface"
               style={{
@@ -3010,7 +3008,9 @@ export function Composer({
               }}
             >
               <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                Search and select products on the left to add them to this sale.
+                {mode === "Purchase"
+                  ? "Search and select items or raw materials on the left to add them to this purchase."
+                  : "Search and select products on the left to add them to this sale."}
               </p>
             </div>
           )}
