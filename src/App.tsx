@@ -1531,6 +1531,12 @@ export function App() {
             <BrandWordmark height={32} className="topbar-logo-full" />
           </div>
 
+          <div className="topbar-crumb" aria-label="Current location">
+            <span className="muted">Folio</span>
+            <span className="crumb-sep" aria-hidden="true">/</span>
+            <strong>{showMore ? "More" : tab}</strong>
+          </div>
+
           <select
             className="book-select"
             aria-label="Business"

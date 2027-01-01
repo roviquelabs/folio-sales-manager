@@ -298,6 +298,37 @@ export const HomePage = memo(function HomePage({
     { label: "Cash & Bank", value: summary.cashTotalMinor, tab: "Money" },
   ];
 
+  const hour = new Date().getHours();
+  const greeting =
+    hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const marginPct =
+    summary.revenueMinor > 0
+      ? Math.round((summary.grossProfitMinor / summary.revenueMinor) * 100)
+      : 0;
+  const sparkPoints = summary.series.slice(-14);
+  const sparkMax = Math.max(
+    1,
+    ...sparkPoints.map((p) => Math.abs(p.revenueMinor)),
+  );
+  const sparkBars =
+    sparkPoints.length > 0
+      ? sparkPoints.map((p) => ({
+          key: p.date,
+          pct: Math.max(14, Math.round((Math.abs(p.revenueMinor) / sparkMax) * 100)),
+          tone:
+            p.profitMinor < 0
+              ? "bad"
+              : p.revenueMinor > 0
+                ? "accent"
+                : "muted",
+        }))
+      : Array.from({ length: 12 }, (_, idx) => ({
+          key: `empty-${idx}`,
+          pct: 16,
+          tone: "muted",
+        }));
+  const channelTotalMinor = summary.channels.reduce((s, [, v]) => s + v, 0);
+
   return (
     <div className="stack" style={{ gap: 18 }}>
       {!checklistDismissed && (
@@ -322,68 +353,188 @@ export const HomePage = memo(function HomePage({
           }}
         />
       )}
-      <div className="strip" style={{ gap: 10 }}>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => onOpenComposer("Sale")}
-        >
-          <Plus size={18} />
-          Sale
-        </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => onOpenComposer("Purchase")}
-        >
-          <Plus size={18} />
-          Purchase
-        </button>
-      </div>
 
-      {/* Reference Executive 4-column KPI Row */}
-      <div className="ref-kpi-row">
-        {tiles.map((t, i) => (
-          <button
-            key={t.label}
-            type="button"
-            className="ref-kpi-card"
-            style={{ animationDelay: `${i * 40}ms` }}
-            onClick={() => onNavigate(t.tab)}
-          >
-            <div className="between" style={{ width: "100%", alignItems: "center", gap: 8 }}>
-              <span className="ref-kpi-label">{t.label}</span>
-              <span className="ref-kpi-icon" aria-hidden="true">
-                {t.label === "Receivable" ? (
-                  <ArrowDownLeft size={16} />
-                ) : t.label === "Gross profit" ? (
-                  <Sparkles size={15} />
-                ) : t.label === "Inventory" ? (
-                  <Package size={15} />
-                ) : (
-                  <CreditCard size={15} />
-                )}
-              </span>
+      {/* Leadora-style Editorial Greeting Header + Live Quick Stats */}
+      <div className="leadora-hero-head">
+        <div style={{ minWidth: 0 }}>
+          <h2 className="leadora-greeting">
+            {greeting}, {book.profile.name}
+          </h2>
+          <p className="leadora-subtitle">
+            Here&apos;s how your business is doing right now.
+          </p>
+        </div>
+        <div className="leadora-quick-stats" aria-label="Quick metrics">
+          <div className="leadora-qstat">
+            <strong>{summary.periodTx.length}</strong>
+            <span>entries</span>
+          </div>
+          {!staffMode && (
+            <div className="leadora-qstat">
+              <strong>{marginPct}%</strong>
+              <span>margin</span>
             </div>
-            <strong className="ref-kpi-value">
-              <CompactAmount minor={t.value} currency={ccy} />
-            </strong>
-          </button>
-        ))}
+          )}
+          <div className="leadora-qstat">
+            <strong>{dueList.length}</strong>
+            <span>unpaid</span>
+          </div>
+        </div>
       </div>
 
-      {/* Full-width Executive Analytics Chart Card */}
-      <TransactionsChart
-        currency={ccy}
-        series={summary.series}
-        channels={summary.channels}
-        totals={{
-          ...summary,
-          txCount: summary.periodTx.length,
-        }}
-        onNewSale={() => onOpenComposer("Sale")}
-        onOpenMoney={() => onNavigate("Money")}
-      />
+      {/* Reference 4-column Compact KPI Cards with real daily spark bars */}
+      <div className="ref-kpi-row">
+        {tiles.map((t, i) => {
+          const pillText =
+            t.label === "Receivable"
+              ? dueList.length > 0
+                ? `${dueList.length} due`
+                : "Settled"
+              : t.label === "Gross profit"
+                ? `${marginPct}%`
+                : t.label === "Inventory"
+                  ? `${book.products.filter((p) => !p.archived).length} items`
+                  : "Live";
+          const pillTone =
+            t.label === "Receivable" && dueList.length > 0
+              ? "warn"
+              : t.value < 0
+                ? "bad"
+                : "good";
+          return (
+            <button
+              key={t.label}
+              type="button"
+              className="ref-kpi-card"
+              style={{ animationDelay: `${i * 40}ms` }}
+              onClick={() => onNavigate(t.tab)}
+            >
+              <div className="between" style={{ width: "100%", alignItems: "center", gap: 8 }}>
+                <span className="ref-kpi-label-wrap">
+                  {t.label === "Receivable" ? (
+                    <ArrowDownLeft size={14} />
+                  ) : t.label === "Gross profit" ? (
+                    <Sparkles size={14} />
+                  ) : t.label === "Inventory" ? (
+                    <Package size={14} />
+                  ) : (
+                    <CreditCard size={14} />
+                  )}
+                  <span className="ref-kpi-label">{t.label}</span>
+                </span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", width: "100%" }}>
+                <strong className="ref-kpi-value">
+                  <CompactAmount minor={t.value} currency={ccy} />
+                </strong>
+                <span className={`ref-kpi-pill ${pillTone}`}>{pillText}</span>
+              </div>
+              <div className="ref-spark-bars" aria-hidden="true">
+                {sparkBars.map((bar) => (
+                  <span
+                    key={`${t.label}-${bar.key}`}
+                    className={`ref-spark-bar ${bar.tone}`}
+                    style={{ height: `${bar.pct}%` }}
+                  />
+                ))}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Leadora-style 2-Column Main Stage: Analytics Chart (left) + Business Snapshot (right) */}
+      <div className="leadora-main-stage">
+        <TransactionsChart
+          currency={ccy}
+          series={summary.series}
+          channels={summary.channels}
+          totals={{
+            ...summary,
+            txCount: summary.periodTx.length,
+          }}
+          onNewSale={() => onOpenComposer("Sale")}
+          onOpenMoney={() => onNavigate("Money")}
+        />
+
+        <aside className="surface snapshot-card" aria-label="Business snapshot">
+          <div className="between" style={{ gap: 8 }}>
+            <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>Quick actions &amp; summary</h3>
+            <span className="badge accent" style={{ fontSize: 11 }}>Live</span>
+          </div>
+
+          <div className="strip" style={{ gap: 8, width: "100%" }}>
+            <button
+              type="button"
+              className="btn btn-accent"
+              style={{ flex: "1 1 120px" }}
+              onClick={() => onOpenComposer("Sale")}
+            >
+              <Plus size={16} />
+              New sale
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ flex: "1 1 120px" }}
+              onClick={() => onOpenComposer("Purchase")}
+            >
+              <Plus size={16} />
+              Purchase
+            </button>
+          </div>
+
+          <div className="snapshot-divider" />
+
+          <div className="stack" style={{ gap: 10 }}>
+            <div className="between" style={{ fontSize: 12.5 }}>
+              <span className="muted">Net profit</span>
+              <strong style={{ fontVariantNumeric: "tabular-nums" }}>
+                <CompactAmount minor={summary.netProfitMinor} currency={ccy} />
+              </strong>
+            </div>
+            <div className="between" style={{ fontSize: 12.5 }}>
+              <span className="muted">Total expenses</span>
+              <strong style={{ fontVariantNumeric: "tabular-nums" }}>
+                <CompactAmount minor={summary.expensesMinor} currency={ccy} />
+              </strong>
+            </div>
+            <div className="between" style={{ fontSize: 12.5 }}>
+              <span className="muted">Suppliers payable</span>
+              <strong style={{ fontVariantNumeric: "tabular-nums" }}>
+                <CompactAmount minor={summary.payableMinor} currency={ccy} />
+              </strong>
+            </div>
+          </div>
+
+          {summary.channels.length > 0 && (
+            <>
+              <div className="snapshot-divider" />
+              <div className="stack" style={{ gap: 9 }}>
+                <small className="muted" style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: "0.03em", textTransform: "uppercase" }}>
+                  Top channels
+                </small>
+                {summary.channels.slice(0, 4).map(([ch, val]) => {
+                  const pct = channelTotalMinor > 0 ? Math.round((val / channelTotalMinor) * 100) : 0;
+                  return (
+                    <div key={ch} className="stack" style={{ gap: 4 }}>
+                      <div className="between" style={{ fontSize: 12.5 }}>
+                        <span>{ch}</span>
+                        <span className="muted" style={{ fontVariantNumeric: "tabular-nums" }}>
+                          {pct}% · <CompactAmount minor={val} currency={ccy} />
+                        </span>
+                      </div>
+                      <div className="snapshot-track">
+                        <span className="snapshot-fill" style={{ width: `${Math.max(4, pct)}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
 
       <div className="split-2">
         <section className="surface">
