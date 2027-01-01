@@ -222,10 +222,12 @@ export function PinLockScreen({
   }
 
   return (
-    <main className="welcome-stage">
+    <main className="welcome-stage pin-liquid-stage">
+      <div className="pin-liquid-orb orb-a" aria-hidden="true" />
+      <div className="pin-liquid-orb orb-b" aria-hidden="true" />
       <section
         className={`welcome-card pin-lock-card${unlocking ? " is-unlocking" : ""}`}
-        style={{ maxWidth: 400 }}
+        style={{ maxWidth: 380 }}
       >
         <div className="between" style={{ alignItems: "center", gap: 12 }}>
           <div className="brand-lockup" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>

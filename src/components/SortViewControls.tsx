@@ -46,7 +46,7 @@ export function SortSelect({
           width: "auto",
           minWidth: 126,
           maxWidth: "100%",
-          borderRadius: 10,
+          borderRadius: 999,
         }}
       >
         {options.map((opt) => (
@@ -78,8 +78,8 @@ export function ViewToggle({
         display: "inline-flex",
         alignItems: "center",
         gap: 2,
-        padding: 2,
-        borderRadius: 10,
+        padding: 3,
+        borderRadius: 999,
         border: "1px solid var(--border)",
         background: "var(--surface)",
       }}
@@ -108,7 +108,7 @@ export function ViewToggle({
               justifyContent: "center",
               width: 32,
               height: 32,
-              borderRadius: 8,
+              borderRadius: 999,
               border: "none",
               cursor: "pointer",
               background: active ? "var(--accent-soft)" : "transparent",
