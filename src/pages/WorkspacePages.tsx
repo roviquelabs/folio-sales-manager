@@ -79,6 +79,7 @@ import {
 } from "../core/types.ts";
 import { ReportsPanel } from "../components/ReportsPanel.tsx";
 import type { DailyClosing } from "../core/types.ts";
+import { downloadLedgerExcel } from "../core/excelExport.ts";
 import { decodeCompact, encodeCompact } from "../storage/compact.ts";
 import {
   listPreMigrationBackups,
@@ -2999,7 +3000,7 @@ export const SettingsPage = memo(function SettingsPage({
         <div>
           <h3 style={{ margin: "0 0 4px" }}>Backup &amp; Restore</h3>
           <p className="muted" style={{ margin: 0 }}>
-            Compact <code>.lgz</code> snapshot backup
+            Compact <code>.lgz</code> restore snapshot or multi-sheet Excel <code>.xlsx</code> workbook (Summary, Sales, Purchases, Expenses, Payments, Products, Customers &amp; Suppliers).
           </p>
         </div>
 
@@ -3011,7 +3012,19 @@ export const SettingsPage = memo(function SettingsPage({
             onClick={() => run(() => saveBackup(false))}
           >
             <Download size={14} />
-            Save backup
+            Save backup (.lgz)
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-accent"
+            disabled={busy}
+            onClick={() => {
+              const fileName = downloadLedgerExcel(book);
+              setMsg(`Downloaded ${fileName}`);
+            }}
+          >
+            <Download size={14} />
+            Export Excel (.xlsx)
           </button>
           {books.length > 1 && (
             <button
