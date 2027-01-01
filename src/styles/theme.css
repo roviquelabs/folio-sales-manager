@@ -3992,6 +3992,133 @@ html.dark .brand-wordmark .logo-light {
 }
 
 /* =====================================================================
+ * Mobile-First Refinement (320px - 768px)
+ * - Compact frosted header (zero wasted vertical height)
+ * - Eliminates duplicate Home greeting row on mobile
+ * - Crisp 2-col KPI cards with monetary value priority
+ * - Sleeker 54px floating glass dock + calmer 48px FAB
+ * - Generous scroll padding so bottom content is never obscured
+ * ===================================================================== */
+@media (max-width: 900px) {
+  .topbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .search-pill {
+    min-height: 36px;
+  }
+
+  /* Avoid repeating Home + Business name twice on small screens */
+  .leadora-hero-head {
+    padding: 0;
+    gap: 8px;
+  }
+  .leadora-greeting,
+  .leadora-subtitle {
+    display: none;
+  }
+  .leadora-quick-stats {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+  }
+  .leadora-qstat {
+    align-items: center;
+    text-align: center;
+  }
+  .leadora-qstat strong {
+    font-size: 16px;
+  }
+  .leadora-qstat span {
+    font-size: 11px;
+  }
+
+  /* Crisp 8pt-spaced 2-col KPI cards */
+  .ref-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .ref-kpi-card {
+    padding: 12px 14px;
+    border-radius: 16px;
+    gap: 6px;
+  }
+  .ref-kpi-icon {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+  }
+  .ref-kpi-value {
+    font-size: clamp(16px, 4.6vw, 20px);
+  }
+  .ref-kpi-pill {
+    font-size: 10.5px;
+    padding: 1px 7px;
+  }
+
+  /* Sleeker 54px floating circular bottom dock (44px touch targets) */
+  .mobile-dock {
+    height: 54px;
+    padding: 4px 6px;
+    gap: 4px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .mobile-dock button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex: 0 0 44px;
+  }
+  .mobile-dock button svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  /* Calmer 48px FAB sitting cleanly above the sleeker dock */
+  .fab-cluster {
+    right: 12px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  .fab-primary {
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
+    box-shadow: 0 6px 18px rgba(59, 130, 246, 0.34);
+  }
+  .fab-dial-toggle {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  /* Guarantee zero bottom obstruction when scrolling */
+  .page-wrap {
+    padding: 8px 12px calc(148px + env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+}
+
+@media (max-width: 340px) {
+  .ref-kpi-card {
+    padding: 10px 11px;
+  }
+  .mobile-dock {
+    gap: 2px;
+    padding: 4px;
+  }
+}
+
+/* =====================================================================
  * Actual Component Adoption — 8pt Grid & 4-Level Typography System
  * Applied uniformly across Shell, Home, Sales, Purchases, Stock,
  * Money, Settings, Modals, Forms, Lists, and Lock Screen.
@@ -4074,7 +4201,7 @@ small {
     padding: var(--sp-2);
   }
   .page-wrap {
-    padding: var(--sp-2) var(--sp-2) calc(120px + env(safe-area-inset-bottom));
+    padding: var(--sp-1) var(--sp-2) calc(148px + env(safe-area-inset-bottom));
     gap: var(--sp-2);
   }
 }
