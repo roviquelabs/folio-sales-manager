@@ -3330,6 +3330,31 @@ html.dark .brand-wordmark .logo-light {
   background: var(--subtle);
 }
 
+/* Toggleable CompactAmount inline button */
+.compact-amount-btn {
+  display: inline;
+  cursor: pointer;
+  border-bottom: 1px dashed rgba(0, 122, 255, 0.35);
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.compact-amount-btn:hover {
+  border-bottom-color: var(--accent);
+}
+.compact-amount-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Responsive hero figure scaling for large INR amounts */
+.hero-figure {
+  font-size: clamp(22px, 5.8vw, 32px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* =====================================================================
  * App-Intro Logo Splash Animation (60fps GPU transform/opacity/filter)
  * ===================================================================== */

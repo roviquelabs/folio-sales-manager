@@ -1,9 +1,10 @@
-import { memo, useId, useMemo, useState, type CSSProperties } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowUpRight } from "lucide-react";
-import { formatMoney } from "../core/money.ts";
+import { formatCompactAxisTick, formatMoney } from "../core/money.ts";
 import type { Channel } from "../core/types.ts";
 import type { DayPoint } from "../core/ledger.ts";
-import { AnimatedNumber, SegmentedControl } from "./UI.tsx";
+import { CompactAmount } from "./CompactAmount.tsx";
+import { SegmentedControl } from "./UI.tsx";
 
 const METRICS = ["Net profit", "Revenue", "Expenses", "Cash flow"] as const;
 
@@ -75,6 +76,18 @@ export const TransactionsChart = memo(function TransactionsChart({
   const gradId = useId().replaceAll(":", "");
   const [metric, setMetric] = useState<(typeof METRICS)[number]>("Net profit");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (hoverIdx === null) return;
+    const onDocPointer = (e: PointerEvent) => {
+      if (stageRef.current && !stageRef.current.contains(e.target as Node)) {
+        setHoverIdx(null);
+      }
+    };
+    document.addEventListener("pointerdown", onDocPointer);
+    return () => document.removeEventListener("pointerdown", onDocPointer);
+  }, [hoverIdx]);
 
   const rawVisible = useMemo(() => series.slice(-24), [series]);
   // Anchor single-day histories from ₹0 the previous day so the curve rises smoothly instead of drawing a flat line
@@ -118,25 +131,36 @@ export const TransactionsChart = memo(function TransactionsChart({
 
   const W = 640;
   const H = 180;
-  const PAD_X = 16;
+  const PAD_RIGHT = 14;
   const PAD_TOP = 16;
   const PAD_BOTTOM = 22;
   const plotH = H - PAD_TOP - PAD_BOTTOM;
 
-  const coords = useMemo(() => {
-    if (!visible.length) return [];
-    const vals = visible.map(pointValue);
+  const scaleInfo = useMemo(() => {
+    const vals = visible.length ? visible.map(pointValue) : [0];
     const min = Math.min(0, ...vals);
     const max = Math.max(100, ...vals);
     const span = Math.max(1, max - min);
+    const ticks = [max, Math.round((max + min) / 2), min];
+    const labels = ticks.map((v) => formatCompactAxisTick(v, currency));
+    const maxLabelLen = Math.max(...labels.map((l) => l.length), 3);
+    const padLeft = Math.min(72, Math.max(40, maxLabelLen * 7.2 + 12));
+    return { min, max, span, ticks, labels, padLeft };
+  }, [visible, metric, currency]);
+
+  const coords = useMemo(() => {
+    if (!visible.length) return [];
+    const usableW = Math.max(10, W - scaleInfo.padLeft - PAD_RIGHT);
     return visible.map((p, i) => ({
       x:
         visible.length === 1
-          ? W / 2
-          : PAD_X + (i / (visible.length - 1)) * (W - PAD_X * 2),
-      y: PAD_TOP + (1 - (pointValue(p) - min) / span) * plotH,
+          ? scaleInfo.padLeft + usableW / 2
+          : scaleInfo.padLeft + (i / (visible.length - 1)) * usableW,
+      y:
+        PAD_TOP +
+        (1 - (pointValue(p) - scaleInfo.min) / scaleInfo.span) * plotH,
     }));
-  }, [visible, metric, plotH]);
+  }, [visible, metric, plotH, scaleInfo]);
 
   const lineD = useMemo(() => smoothCurve(coords), [coords]);
 
@@ -149,9 +173,10 @@ export const TransactionsChart = memo(function TransactionsChart({
 
   const active = hoverIdx !== null && visible[hoverIdx] ? visible[hoverIdx] : null;
   const activeCoord = hoverIdx !== null && coords[hoverIdx] ? coords[hoverIdx] : null;
+  const activeValue = active ? pointValue(active) : null;
 
-  const shownAmount = active ? pointValue(active) : headlineTotal;
-  const stroke = shownAmount < 0 ? "var(--red)" : "var(--ink)";
+  // Primary KPI headline stays strictly decoupled from chart scrubbing
+  const stroke = headlineTotal < 0 ? "var(--red)" : "var(--ink)";
 
   const axisLabels = useMemo(() => {
     if (!visible.length) return [];
@@ -199,52 +224,49 @@ export const TransactionsChart = memo(function TransactionsChart({
 
   return (
     <section className="surface chart-card">
-      <div className="between" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
-        <div className="stack" style={{ gap: 4 }}>
-          <span
-            style={{
-              fontSize: 11.5,
-              fontWeight: 600,
-              color: "var(--ink-2)",
-              textTransform: "uppercase",
-              letterSpacing: "0.05em",
-            }}
-          >
-            {active ? `${formatDay(active.date)} · ${metric}` : metric}
-          </span>
-          <button
-            type="button"
-            style={{
-              border: 0,
-              padding: 0,
-              background: "transparent",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              textAlign: "left",
-            }}
-            onClick={onOpenMoney}
-          >
+      <div className="between" style={{ alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+        <div className="stack" style={{ gap: 4, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: "var(--ink-2)",
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+              }}
+            >
+              {metric}
+            </span>
+            {active && activeValue !== null && (
+              <span className="badge accent" style={{ fontSize: 11, fontVariantNumeric: "tabular-nums" }}>
+                {formatDay(active.date)}: {formatMoney(activeValue, currency)}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <strong className="hero-figure">
-              <AnimatedNumber
-                value={shownAmount}
-                format={(n) => formatMoney(n, currency)}
-                duration={active ? 140 : 320}
-              />
+              <CompactAmount minor={headlineTotal} currency={currency} />
             </strong>
-            <ArrowUpRight size={18} style={{ color: "var(--ink-3)" }} />
-          </button>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ink-2)" }}>
-            {deltaPct !== null && !active && (
+            <button
+              type="button"
+              className="btn btn-icon btn-ghost"
+              aria-label="Open money details"
+              style={{ width: 28, height: 28, minWidth: 28, minHeight: 28, padding: 0 }}
+              onClick={onOpenMoney}
+            >
+              <ArrowUpRight size={17} style={{ color: "var(--ink-3)" }} />
+            </button>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ink-2)", flexWrap: "wrap" }}>
+            {deltaPct !== null && (
               <span className={`badge ${deltaPct >= 0 ? "good" : "bad"}`}>
                 {deltaPct >= 0 ? "+" : ""}
                 {deltaPct}% trend
               </span>
             )}
             <span>
-              {active
-                ? `${active.txCount} ${active.txCount === 1 ? "entry" : "entries"}`
-                : `Gross profit ${formatMoney(totals.grossProfitMinor, currency)} · ${totals.txCount} ${totals.txCount === 1 ? "entry" : "entries"}`}
+              Gross profit <CompactAmount minor={totals.grossProfitMinor} currency={currency} /> · {totals.txCount} {totals.txCount === 1 ? "entry" : "entries"}
             </span>
           </div>
         </div>
@@ -263,63 +285,73 @@ export const TransactionsChart = memo(function TransactionsChart({
       {visible.length > 0 ? (
         <>
           <div
+            ref={stageRef}
             className="chart-stage"
-            onPointerMove={(e) =>
-              scrub(e.clientX, e.currentTarget.getBoundingClientRect())
-            }
+            style={{ touchAction: "pan-y" }}
+            onPointerMove={(e) => {
+              if (e.pointerType === "mouse") {
+                scrub(e.clientX, e.currentTarget.getBoundingClientRect());
+              }
+            }}
             onPointerDown={(e) =>
               scrub(e.clientX, e.currentTarget.getBoundingClientRect())
             }
-            onPointerLeave={() => setHoverIdx(null)}
+            onPointerLeave={(e) => {
+              if (e.pointerType === "mouse") setHoverIdx(null);
+            }}
           >
-            {active && activeCoord && (
-              <>
-                <span
-                  className="chart-dot"
-                  style={{
-                    left: `${(activeCoord.x / W) * 100}%`,
-                    top: `${(activeCoord.y / H) * 100}%`,
-                    background: stroke,
-                  }}
-                  aria-hidden="true"
-                />
-                <div
-                  className="chart-tooltip"
-                  style={{
-                    left: `${
-                      activeCoord.x > W * 0.52
-                        ? Math.max(28, (activeCoord.x / W) * 100 - 20)
-                        : Math.min(72, (activeCoord.x / W) * 100 + 20)
-                    }%`,
-                    top: `${Math.min(72, Math.max(26, (activeCoord.y / H) * 100))}%`,
-                  }}
-                >
-                  <div className="chart-tooltip-row">
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 7, color: "var(--ink-2)" }}>
-                      <span
-                        className="chart-tooltip-swatch"
-                        style={{ background: stroke }}
-                        aria-hidden="true"
-                      />
-                      {metric}
-                    </span>
-                    <strong style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
-                      {formatMoney(pointValue(active), currency)}
-                    </strong>
+            {active && activeCoord && activeValue !== null && (() => {
+              const xPct = (activeCoord.x / W) * 100;
+              const yPct = (activeCoord.y / H) * 100;
+              const flipLeft = xPct > 56;
+              return (
+                <>
+                  <span
+                    className="chart-dot"
+                    style={{
+                      left: `${xPct}%`,
+                      top: `${yPct}%`,
+                      background: activeValue < 0 ? "var(--red)" : "var(--ink)",
+                    }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    className="chart-tooltip"
+                    style={{
+                      left: `${Math.min(92, Math.max(8, xPct))}%`,
+                      top: `${Math.min(76, Math.max(18, yPct))}%`,
+                      transform: flipLeft
+                        ? "translate(calc(-100% - 14px), -50%)"
+                        : "translate(14px, -50%)",
+                    }}
+                  >
+                    <div className="chart-tooltip-row">
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 7, color: "var(--ink-2)" }}>
+                        <span
+                          className="chart-tooltip-swatch"
+                          style={{ background: activeValue < 0 ? "var(--red)" : "var(--ink)" }}
+                          aria-hidden="true"
+                        />
+                        {metric}
+                      </span>
+                      <strong style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
+                        {formatMoney(activeValue, currency)}
+                      </strong>
+                    </div>
+                    <small style={{ fontSize: 11, color: "var(--ink-3)" }}>
+                      {formatDay(active.date)} · {active.txCount} {active.txCount === 1 ? "entry" : "entries"}
+                    </small>
                   </div>
-                  <small style={{ fontSize: 11, color: "var(--ink-3)" }}>
-                    {formatDay(active.date)} · {active.txCount} {active.txCount === 1 ? "entry" : "entries"}
-                  </small>
-                </div>
-              </>
-            )}
+                </>
+              );
+            })()}
 
             <svg
               key={`${metric}-${visible.length}-${visible[visible.length - 1]?.date}`}
               viewBox={`0 0 ${W} ${H}`}
               preserveAspectRatio="none"
               className="chart-svg"
-              aria-label="Interactive animated transactions graph"
+              aria-label="Interactive transactions graph"
             >
               <defs>
                 <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -328,12 +360,40 @@ export const TransactionsChart = memo(function TransactionsChart({
                 </linearGradient>
               </defs>
 
+              {scaleInfo.ticks.map((tickVal, idx) => {
+                const y = PAD_TOP + (1 - (tickVal - scaleInfo.min) / scaleInfo.span) * plotH;
+                return (
+                  <g key={idx}>
+                    <line
+                      x1={scaleInfo.padLeft}
+                      x2={W - PAD_RIGHT}
+                      y1={y}
+                      y2={y}
+                      stroke="var(--line)"
+                      strokeDasharray={tickVal === 0 ? undefined : "3 3"}
+                      strokeWidth="1"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <text
+                      x={scaleInfo.padLeft - 6}
+                      y={y + 3.5}
+                      textAnchor="end"
+                      fill="var(--ink-3)"
+                      fontSize="10"
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {scaleInfo.labels[idx]}
+                    </text>
+                  </g>
+                );
+              })}
+
               {activeCoord && (
                 <rect
                   className="chart-hover-band"
-                  x={Math.max(4, activeCoord.x - 22)}
+                  x={Math.max(scaleInfo.padLeft, activeCoord.x - 18)}
                   y={8}
-                  width={44}
+                  width={36}
                   height={H - 14}
                   rx={10}
                 />

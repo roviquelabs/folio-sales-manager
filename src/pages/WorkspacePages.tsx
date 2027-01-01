@@ -79,6 +79,7 @@ import {
 } from "../core/types.ts";
 import { ReportsPanel } from "../components/ReportsPanel.tsx";
 import type { DailyClosing } from "../core/types.ts";
+import { CompactAmount } from "../components/CompactAmount.tsx";
 import { downloadLedgerExcel } from "../core/excelExport.ts";
 import { decodeCompact, encodeCompact } from "../storage/compact.ts";
 import {
@@ -187,7 +188,7 @@ const TxRow = memo(function TxRow({
             <>
               <span className="pay-pill partial">Partial</span>
               <span className="due-text partial" title={`Paid ${formatMoney(tx.paidMinor, currency)}`}>
-                Due {formatMoney(balanceDueMinor, currency)}
+                <CompactAmount minor={balanceDueMinor} currency={currency} prefix="Due " />
               </span>
             </>
           )}
@@ -195,7 +196,7 @@ const TxRow = memo(function TxRow({
             <>
               <span className="pay-pill credit">Credit</span>
               <span className="due-text credit">
-                Due {formatMoney(balanceDueMinor, currency)}
+                <CompactAmount minor={balanceDueMinor} currency={currency} prefix="Due " />
               </span>
             </>
           )}
@@ -218,7 +219,7 @@ const TxRow = memo(function TxRow({
         }}
       >
         <strong style={{ fontSize: 13.5, fontVariantNumeric: "tabular-nums" }}>
-          {formatMoney(tx.totalMinor, currency)}
+          <CompactAmount minor={tx.totalMinor} currency={currency} />
         </strong>
         {profit !== null && (
           <small
@@ -229,7 +230,7 @@ const TxRow = memo(function TxRow({
               color: profit >= 0 ? "var(--green)" : "var(--red)",
             }}
           >
-            Profit {formatMoney(profit, currency)}
+            <CompactAmount minor={profit} currency={currency} prefix="Profit " />
           </small>
         )}
       </span>
@@ -1471,7 +1472,7 @@ export const SalesPage = memo(function SalesPage({
                           >
                             <span className="pay-pill partial">Partial</span>
                             <span className="due-text partial">
-                              {formatMoney(c.balanceDueMinor, ccy)} due
+                              <CompactAmount minor={c.balanceDueMinor} currency={ccy} /> due
                             </span>
                           </span>
                         ) : isCreditCust ? (
@@ -1481,7 +1482,7 @@ export const SalesPage = memo(function SalesPage({
                           >
                             <span className="pay-pill credit">Credit</span>
                             <span className="due-text credit">
-                              {formatMoney(c.balanceDueMinor, ccy)} due
+                              <CompactAmount minor={c.balanceDueMinor} currency={ccy} /> due
                             </span>
                           </span>
                         ) : c.totalBilledMinor > 0 ? (
