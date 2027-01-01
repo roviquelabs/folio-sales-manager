@@ -246,6 +246,7 @@ export const HomePage = memo(function HomePage({
   onOpenComposer,
   onSelectTx,
   onNavigate,
+  onOpenReceivables,
   staffMode = false,
   hasDriveSession = false,
   checklistDismissed: checklistDismissedProp,
@@ -260,6 +261,7 @@ export const HomePage = memo(function HomePage({
   onOpenComposer: (mode: ComposerMode) => void;
   onSelectTx: (tx: Transaction) => void;
   onNavigate: (tab: "Sales" | "Stock" | "Money" | "Settings") => void;
+  onOpenReceivables?: () => void;
   staffMode?: boolean;
   hasDriveSession?: boolean;
   checklistDismissed?: boolean;
@@ -500,7 +502,11 @@ export const HomePage = memo(function HomePage({
               type="button"
               className="ref-kpi-card"
               style={{ animationDelay: `${i * 40}ms` }}
-              onClick={() => onNavigate(t.tab)}
+              onClick={() =>
+                t.label === "Receivable" && onOpenReceivables
+                  ? onOpenReceivables()
+                  : onNavigate(t.tab)
+              }
             >
               <div className="between" style={{ width: "100%", alignItems: "center", gap: 8 }}>
                 <span className="ref-kpi-label">{t.label}</span>

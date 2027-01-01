@@ -84,6 +84,7 @@ import {
 } from "./core/swipeNav.ts";
 import { formatMoney, todayISO } from "./core/money.ts";
 import { getOrCreateDeviceCode, resolveSyncConflict } from "./core/sync.ts";
+import { resolveDockTabFromPoint } from "./core/receivables.ts";
 import { isActionBlockedInStaffMode, loadStaffMode, persistStaffMode } from "./core/staffMode.ts";
 import { archiveVariantSafely, isProductReferencedInHistory } from "./core/variants.ts";
 import type { LedgerBook, Party, Product, Transaction } from "./core/types.ts";
@@ -199,6 +200,11 @@ const LegalPage = lazy(() =>
 const PurchasesPage = lazy(() =>
   import("./pages/PurchasesPage.tsx").then((m) => ({
     default: m.PurchasesPage,
+  })),
+);
+const ReceivablesPage = lazy(() =>
+  import("./pages/ReceivablesPage.tsx").then((m) => ({
+    default: m.ReceivablesPage,
   })),
 );
 const HomePage = lazy(() =>
@@ -335,6 +341,13 @@ export function App() {
     return true;
   }
   const [showMore, setShowMore] = useState(false);
+  const [showReceivables, setShowReceivables] = useState(false);
+  const [dockDragging, setDockDragging] = useState(false);
+  const [dockHoverTab, setDockHoverTab] = useState<Tab | "More" | null>(null);
+  const dockRef = useRef<HTMLElement | null>(null);
+  const dockHoldTimerRef = useRef<number | null>(null);
+  const dockDragActiveRef = useRef(false);
+  const dockSuppressClickRef = useRef(false);
   const [showPlans, setShowPlans] = useState(false);
   const [showAdmin, setShowAdmin] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -729,11 +742,13 @@ export function App() {
     setQuery("");
     setSearchLimit(40);
     setShowMore(false);
+    setShowReceivables(false);
     startTransition(() => setTab(nextTab));
   }, [currentRoute]);
 
   const openMorePage = useCallback(() => {
     setNavHistory((prev) => pushNavRoute(prev, currentRoute, "More"));
+    setShowReceivables(false);
     setShowMore(true);
   }, [currentRoute]);
 
@@ -1742,7 +1757,7 @@ export function App() {
 
           {/* Connection status lives compactly in the top header SyncBadge to keep the dashboard calm and uncluttered. */}
 
-          {!showMore && (
+          {!showMore && !showReceivables && (
           <div className={`page-head${tab === "Home" && !searching ? " page-head-home" : ""}`}>
             <div>
               <h1>
@@ -1936,7 +1951,7 @@ export function App() {
                 </section>
               )}
               <Suspense fallback={<PageSkeleton />}>
-              <div key={showMore ? "More" : tab} className="page-transition">
+              <div key={showReceivables ? "Receivables" : showMore ? "More" : tab} className="page-transition">
               {!showMore &&
                 navHistory[navHistory.length - 1] === "More" &&
                 (tab === "Money" || tab === "Settings" || tab === "Support" || tab === "About") && (
@@ -2161,6 +2176,12 @@ export function App() {
                     Log out
                   </button>
                 </div>
+              ) : showReceivables ? (
+                <ReceivablesPage
+                  book={book}
+                  onBack={() => setShowReceivables(false)}
+                  onSelectTx={setSelectedTx}
+                />
               ) : tab === "Home" ? (
                 <HomePage
                   book={book}
@@ -2180,6 +2201,7 @@ export function App() {
                   onOpenComposer={openComposer}
                   onSelectTx={setSelectedTx}
                   onNavigate={switchTab}
+                  onOpenReceivables={() => setShowReceivables(true)}
                 />
               ) : tab === "Sales" ? (
                 <SalesPage
@@ -2658,13 +2680,104 @@ export function App() {
           );
         })()}
 
-      <nav className="mobile-dock" aria-label="Mobile navigation">
+      <nav
+        ref={dockRef}
+        className={`mobile-dock${dockDragging ? " is-dock-dragging" : ""}`}
+        aria-label="Mobile navigation"
+        data-no-page-swipe="true"
+        onPointerDown={(e) => {
+          if (e.button !== 0 && e.pointerType === "mouse") return;
+          const navEl = dockRef.current;
+          if (!navEl) return;
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const pointerId = e.pointerId;
+          dockDragActiveRef.current = false;
+          if (dockHoldTimerRef.current !== null) {
+            window.clearTimeout(dockHoldTimerRef.current);
+          }
+          dockHoldTimerRef.current = window.setTimeout(() => {
+            dockDragActiveRef.current = true;
+            setDockDragging(true);
+            try {
+              navEl.setPointerCapture(pointerId);
+            } catch {
+              // ignore pointer capture issues on older browsers
+            }
+            const items = Array.from(
+              navEl.querySelectorAll<HTMLButtonElement>("button[data-dock-tab]"),
+            ).map((btn) => {
+              const r = btn.getBoundingClientRect();
+              return {
+                id: btn.dataset.dockTab as Tab | "More",
+                left: r.left,
+                right: r.right,
+                top: r.top,
+                bottom: r.bottom,
+              };
+            });
+            setDockHoverTab(resolveDockTabFromPoint(startX, startY, items));
+          }, 220);
+        }}
+        onPointerMove={(e) => {
+          const navEl = dockRef.current;
+          if (!navEl || !dockDragActiveRef.current) return;
+          const items = Array.from(
+            navEl.querySelectorAll<HTMLButtonElement>("button[data-dock-tab]"),
+          ).map((btn) => {
+            const r = btn.getBoundingClientRect();
+            return {
+              id: btn.dataset.dockTab as Tab | "More",
+              left: r.left,
+              right: r.right,
+              top: r.top,
+              bottom: r.bottom,
+            };
+          });
+          setDockHoverTab(resolveDockTabFromPoint(e.clientX, e.clientY, items));
+        }}
+        onPointerUp={() => {
+          if (dockHoldTimerRef.current !== null) {
+            window.clearTimeout(dockHoldTimerRef.current);
+            dockHoldTimerRef.current = null;
+          }
+          if (dockDragActiveRef.current) {
+            const target = dockHoverTab;
+            dockDragActiveRef.current = false;
+            dockSuppressClickRef.current = true;
+            setDockDragging(false);
+            setDockHoverTab(null);
+            window.setTimeout(() => {
+              dockSuppressClickRef.current = false;
+            }, 60);
+            if (target === "More") {
+              openMorePage();
+            } else if (target) {
+              switchTab(target);
+            }
+          }
+        }}
+        onPointerCancel={() => {
+          if (dockHoldTimerRef.current !== null) {
+            window.clearTimeout(dockHoldTimerRef.current);
+            dockHoldTimerRef.current = null;
+          }
+          dockDragActiveRef.current = false;
+          setDockDragging(false);
+          setDockHoverTab(null);
+        }}
+      >
         {MOBILE_PRIMARY_TABS.map((t) => (
           <button
             key={t}
             type="button"
-            aria-current={tab === t && !showMore ? "page" : undefined}
-            onClick={() => switchTab(t)}
+            data-dock-tab={t}
+            className={dockHoverTab === t ? "is-drag-hover" : undefined}
+            aria-current={tab === t && !showMore && !showReceivables ? "page" : undefined}
+            onClick={() => {
+              if (dockSuppressClickRef.current) return;
+              switchTab(t);
+            }}
           >
             <TabIcon tab={t} />
             <span>{i18nValue.t(`tab.${t}` as TranslationKey)}</span>
@@ -2672,9 +2785,15 @@ export function App() {
         ))}
         <button
           type="button"
+          data-dock-tab="More"
+          className={dockHoverTab === "More" ? "is-drag-hover" : undefined}
           aria-current={showMore || MORE_TABS.includes(tab) ? "page" : undefined}
           aria-expanded={showMore}
-          onClick={() => setShowMore((prev) => !prev)}
+          onClick={() => {
+            if (dockSuppressClickRef.current) return;
+            setShowReceivables(false);
+            setShowMore((prev) => !prev);
+          }}
         >
           <LayoutGrid size={18} />
           <span>More</span>

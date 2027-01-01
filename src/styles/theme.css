@@ -4162,9 +4162,9 @@ html.dark .brand-wordmark .logo-light {
     min-height: 32px;
   }
 
-  /* Guarantee zero bottom obstruction when scrolling */
+  /* Comfortable clearance above 62px dock with zero excessive blank scroll */
   .page-wrap {
-    padding: 8px 12px calc(156px + env(safe-area-inset-bottom));
+    padding: 8px 12px calc(92px + env(safe-area-inset-bottom));
     gap: 12px;
   }
 }
@@ -4326,6 +4326,32 @@ html.dark .brand-wordmark .logo-light {
   }
 }
 
+/* iPhone-style hold-and-drag dock highlight */
+.mobile-dock.is-dock-dragging {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mobile-dock button.is-drag-hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  transform: scale(1.08) translateY(-2px);
+}
+.mobile-dock button[aria-current="page"].is-drag-hover {
+  background: var(--accent);
+  color: #ffffff;
+  transform: scale(1.08) translateY(-2px);
+}
+.dark .mobile-dock button[aria-current="page"].is-drag-hover {
+  color: #111317;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-dock button.is-drag-hover,
+  .mobile-dock button[aria-current="page"].is-drag-hover {
+    transform: none;
+  }
+}
+
 /* =====================================================================
  * Actual Component Adoption — 8pt Grid & 4-Level Typography System
  * Applied uniformly across Shell, Home, Sales, Purchases, Stock,
@@ -4409,7 +4435,7 @@ small {
     padding: var(--sp-2);
   }
   .page-wrap {
-    padding: var(--sp-1) var(--sp-2) calc(156px + env(safe-area-inset-bottom));
+    padding: var(--sp-1) var(--sp-2) calc(92px + env(safe-area-inset-bottom));
     gap: var(--sp-2);
   }
 }

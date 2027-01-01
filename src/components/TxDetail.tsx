@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Download, MessageCircle, Pencil, Printer, RotateCcw, Share2, Trash2 } from "lucide-react";
+import { Download, MessageCircle, Pencil, QrCode, RotateCcw, Trash2 } from "lucide-react";
 import { formatMoney, toMinor } from "../core/money.ts";
 import { orderProfitMinor, type ReturnSaleOptions } from "../core/ledger.ts";
-import { buildWhatsAppInvoiceUrl } from "../core/whatsapp.ts";
+import { getWhatsAppPdfShareMessage } from "../core/receivables.ts";
 import { ReminderSheet } from "./ReminderSheet.tsx";
 import { generateUpiQrDataUrl, getInvoiceUpiUri } from "../core/upi.ts";
 import {
@@ -49,6 +49,7 @@ export function TxDetail({
       "",
   );
   const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [showReminder, setShowReminder] = useState(false);
   const [upiQrUrl, setUpiQrUrl] = useState("");
@@ -87,13 +88,32 @@ export function TxDetail({
     }
   }
 
-  function openWhatsApp() {
+  async function sharePdfToWhatsApp() {
     setErr("");
+    setNotice("");
+    const phone = waPhone.trim();
+    if (phone && phone.replace(/\D/g, "").length < 7) {
+      setErr("Enter a valid phone number or leave it blank to pick in WhatsApp.");
+      return;
+    }
+    setBusy(true);
     try {
-      const url = buildWhatsAppInvoiceUrl(profile, tx, waPhone);
-      window.open(url, "_blank", "noopener,noreferrer");
+      const m = await import("../core/pdf.ts");
+      const res = await m.shareInvoicePDF(
+        profile,
+        tx,
+        parties?.find((p) => p.id === tx.partyId),
+      );
+      const msg = getWhatsAppPdfShareMessage(res, phone);
+      if (msg.tone === "ok") {
+        setNotice(msg.text);
+      } else {
+        setErr(msg.text);
+      }
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(`Could not generate or share PDF: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -232,16 +252,21 @@ export function TxDetail({
           <div className="strip">
             <button
               type="button"
-              className="btn btn-sm"
-              onClick={() =>
-                void import("../core/pdf.ts").then((m) =>
-                  m.downloadInvoicePDF(
-                    profile,
-                    tx,
-                    parties?.find((p) => p.id === tx.partyId),
-                  ),
-                )
-              }
+              className="btn btn-sm btn-primary"
+              disabled={busy}
+              onClick={() => {
+                setErr("");
+                setNotice("");
+                void import("../core/pdf.ts")
+                  .then((m) =>
+                    m.downloadInvoicePDF(
+                      profile,
+                      tx,
+                      parties?.find((p) => p.id === tx.partyId),
+                    ),
+                  )
+                  .catch((e) => setErr(`PDF download failed: ${(e as Error).message}`));
+              }}
             >
               <Download size={14} />
               Invoice PDF
@@ -249,68 +274,32 @@ export function TxDetail({
             <button
               type="button"
               className="btn btn-sm"
+              disabled={busy}
               onClick={() => {
                 setErr("");
-                void import("../core/pdf.ts").then(async (m) => {
-                  const res = await m.printInvoicePDF(
-                    profile,
-                    tx,
-                    parties?.find((p) => p.id === tx.partyId),
-                  );
-                  if (res === "downloaded") {
-                    setErr("Popup blocked — downloaded PDF instead.");
-                  }
-                });
+                setNotice("");
+                setShowReminder(true);
               }}
             >
-              <Printer size={14} />
-              Print
+              <QrCode size={14} />
+              Payment QR + Text
             </button>
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => {
-                setErr("");
-                void import("../core/pdf.ts").then(async (m) => {
-                  const res = await m.shareInvoicePDF(
-                    profile,
-                    tx,
-                    parties?.find((p) => p.id === tx.partyId),
-                  );
-                  if (res === "downloaded") {
-                    setErr("PDF downloaded — attach it in WhatsApp or email to share.");
-                  }
-                });
+              disabled={busy}
+              style={{
+                background: "#25D366",
+                color: "#fff",
+                borderColor: "transparent",
               }}
+              onClick={() => void sharePdfToWhatsApp()}
             >
-              <Share2 size={14} />
-              Share PDF
+              <MessageCircle size={14} />
+              Send to WhatsApp
             </button>
-            {waPhone.trim() && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{
-                  background: "#25D366",
-                  color: "#fff",
-                  borderColor: "transparent",
-                }}
-                onClick={openWhatsApp}
-              >
-                <MessageCircle size={14} />
-                Send to WhatsApp
-              </button>
-            )}
-            {tx.type === "Sale" && tx.status !== "Returned" && dueMinor > 0 && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setShowReminder(true)}
-              >
-                <MessageCircle size={14} />
-                Send reminder
-              </button>
-            )}
+          </div>
+          <div className="strip">
             {tx.type === "Order" && tx.status === "Unbilled" && (
               <button
                 type="button"
@@ -503,6 +492,11 @@ export function TxDetail({
         </div>
       )}
 
+      {notice && (
+        <p className="badge good" role="status" style={{ margin: 0, padding: "8px 12px", borderRadius: 12, whiteSpace: "normal", lineHeight: 1.4 }}>
+          {notice}
+        </p>
+      )}
       {err && (
         <p className="alert-banner" role="alert" style={{ margin: 0 }}>
           {err}
