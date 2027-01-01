@@ -2020,7 +2020,8 @@ export function Composer({
       )}
 
       {(mode === "Sale" || mode === "Order" || mode === "Purchase") && book && (
-        <div className="stack">
+        <div className={mode === "Sale" || mode === "Order" ? "sale-workspace" : "stack"}>
+          <div className={mode === "Sale" || mode === "Order" ? "sale-ws-left stack" : "stack"}>
           <div className="form-grid">
             <label className="field">
               Date
@@ -2984,6 +2985,35 @@ export function Composer({
               </div>
             )}
           </div>
+          </div>
+
+          <div className={mode === "Sale" || mode === "Order" ? "sale-ws-right stack" : "stack"}>
+          {(mode === "Sale" || mode === "Order") && (
+            <div className="between" style={{ gap: 8 }}>
+              <strong style={{ fontSize: 13.5 }}>
+                Cart · {lines.length} {lines.length === 1 ? "item" : "items"}
+              </strong>
+              <span className="badge accent" style={{ fontSize: 11, fontVariantNumeric: "tabular-nums" }}>
+                {formatMoney(liveTotalMinor, ccy)}
+              </span>
+            </div>
+          )}
+          <div className={mode === "Sale" || mode === "Order" ? "sale-ws-cart-items stack" : "stack"}>
+          {(mode === "Sale" || mode === "Order") && lines.length === 0 && (
+            <div
+              className="surface"
+              style={{
+                padding: "16px 14px",
+                borderRadius: 14,
+                borderStyle: "dashed",
+                textAlign: "center",
+              }}
+            >
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                Search and select products on the left to add them to this sale.
+              </p>
+            </div>
+          )}
 
           {lines.map((l, i) => {
             const lineTotalMinor = Math.max(
@@ -3144,6 +3174,7 @@ export function Composer({
               </div>
             );
           })}
+          </div>
 
           {mode !== "Purchase" && (
             <div
@@ -3348,6 +3379,7 @@ export function Composer({
             <strong style={{ fontSize: 17 }}>
               {formatMoney(liveTotalMinor, ccy)}
             </strong>
+          </div>
           </div>
         </div>
       )}
