@@ -41,8 +41,21 @@
   --dur-std: 210ms;
   --dur-complex: 300ms;
 
-  --font-body: 14px;
-  --font-secondary: 13px;
+  /* 8-point spacing grid & 4-level typography tokens */
+  --sp-1: 8px;
+  --sp-2: 16px;
+  --sp-3: 24px;
+  --sp-4: 32px;
+  --sp-5: 40px;
+  --sp-6: 48px;
+
+  --text-display: clamp(22px, 3vw, 28px);
+  --text-heading: 16px;
+  --text-body: 14px;
+  --text-caption: 12px;
+
+  --font-body: var(--text-body);
+  --font-secondary: var(--text-caption);
   --btn-h-main: 40px;
   --btn-h-add: 40px;
   --btn-h-sm: 34px;
@@ -3673,20 +3686,29 @@ html.dark .brand-wordmark .logo-light {
   }
 }
 
-/* Compact KPI cards with real daily spark bars */
-.ref-kpi-label-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-2);
-  min-width: 0;
+/* Subtle restrained ambient light on main canvas */
+.main-col {
+  background-image: radial-gradient(
+    ellipse 80% 420px at 50% -120px,
+    rgba(59, 130, 246, 0.055),
+    transparent 70%
+  );
 }
+.dark .main-col {
+  background-image: radial-gradient(
+    ellipse 80% 420px at 50% -120px,
+    rgba(96, 165, 250, 0.075),
+    transparent 70%
+  );
+}
+
+/* KPI pill styles (clean — spark-bar decorations removed) */
 .ref-kpi-pill {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--text-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -3701,29 +3723,6 @@ html.dark .brand-wordmark .logo-light {
 .ref-kpi-pill.bad {
   background: var(--red-soft);
   color: var(--red);
-}
-.ref-spark-bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  width: 100%;
-  height: 24px;
-  margin-top: 2px;
-}
-.ref-spark-bar {
-  flex: 1 1 0;
-  min-width: 2px;
-  border-radius: 999px;
-  background: var(--subtle);
-  transition: height 220ms ease;
-}
-.ref-spark-bar.accent {
-  background: var(--accent);
-  opacity: 0.72;
-}
-.ref-spark-bar.bad {
-  background: var(--red);
-  opacity: 0.78;
 }
 
 /* 2-Column Main Stage: Analytics Chart (left) + Quick Summary Card (right) */

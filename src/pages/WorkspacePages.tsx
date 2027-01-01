@@ -305,28 +305,6 @@ export const HomePage = memo(function HomePage({
     summary.revenueMinor > 0
       ? Math.round((summary.grossProfitMinor / summary.revenueMinor) * 100)
       : 0;
-  const sparkPoints = summary.series.slice(-14);
-  const sparkMax = Math.max(
-    1,
-    ...sparkPoints.map((p) => Math.abs(p.revenueMinor)),
-  );
-  const sparkBars =
-    sparkPoints.length > 0
-      ? sparkPoints.map((p) => ({
-          key: p.date,
-          pct: Math.max(14, Math.round((Math.abs(p.revenueMinor) / sparkMax) * 100)),
-          tone:
-            p.profitMinor < 0
-              ? "bad"
-              : p.revenueMinor > 0
-                ? "accent"
-                : "muted",
-        }))
-      : Array.from({ length: 12 }, (_, idx) => ({
-          key: `empty-${idx}`,
-          pct: 16,
-          tone: "muted",
-        }));
   const channelTotalMinor = summary.channels.reduce((s, [, v]) => s + v, 0);
 
   return (
@@ -382,7 +360,7 @@ export const HomePage = memo(function HomePage({
         </div>
       </div>
 
-      {/* Reference 4-column Compact KPI Cards with real daily spark bars */}
+      {/* Clean 4-column KPI Cards — monetary value first, zero decorative noise */}
       <div className="ref-kpi-row">
         {tiles.map((t, i) => {
           const pillText =
@@ -391,10 +369,10 @@ export const HomePage = memo(function HomePage({
                 ? `${dueList.length} due`
                 : "Settled"
               : t.label === "Gross profit"
-                ? `${marginPct}%`
+                ? `${marginPct}% margin`
                 : t.label === "Inventory"
                   ? `${book.products.filter((p) => !p.archived).length} items`
-                  : "Live";
+                  : "Live balance";
           const pillTone =
             t.label === "Receivable" && dueList.length > 0
               ? "warn"
@@ -410,9 +388,10 @@ export const HomePage = memo(function HomePage({
               onClick={() => onNavigate(t.tab)}
             >
               <div className="between" style={{ width: "100%", alignItems: "center", gap: 8 }}>
-                <span className="ref-kpi-label-wrap">
+                <span className="ref-kpi-label">{t.label}</span>
+                <span className="ref-kpi-icon" aria-hidden="true">
                   {t.label === "Receivable" ? (
-                    <ArrowDownLeft size={14} />
+                    <ArrowDownLeft size={15} />
                   ) : t.label === "Gross profit" ? (
                     <Sparkles size={14} />
                   ) : t.label === "Inventory" ? (
@@ -420,24 +399,12 @@ export const HomePage = memo(function HomePage({
                   ) : (
                     <CreditCard size={14} />
                   )}
-                  <span className="ref-kpi-label">{t.label}</span>
                 </span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", width: "100%" }}>
-                <strong className="ref-kpi-value">
-                  <CompactAmount minor={t.value} currency={ccy} />
-                </strong>
-                <span className={`ref-kpi-pill ${pillTone}`}>{pillText}</span>
-              </div>
-              <div className="ref-spark-bars" aria-hidden="true">
-                {sparkBars.map((bar) => (
-                  <span
-                    key={`${t.label}-${bar.key}`}
-                    className={`ref-spark-bar ${bar.tone}`}
-                    style={{ height: `${bar.pct}%` }}
-                  />
-                ))}
-              </div>
+              <strong className="ref-kpi-value">
+                <CompactAmount minor={t.value} currency={ccy} />
+              </strong>
+              <span className={`ref-kpi-pill ${pillTone}`}>{pillText}</span>
             </button>
           );
         })}
