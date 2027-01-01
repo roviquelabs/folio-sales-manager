@@ -5003,77 +5003,30 @@ body {
 .dark .customer-mode-tab.active {
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
 }
-.recent-customers-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.recent-customers-label {
-  flex: 0 0 auto;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--ink-3);
-  line-height: 28px;
-}
-.recent-chips-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.recent-customer-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 176px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line-strong);
-  background: var(--subtle);
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-.recent-customer-chip:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent-ring);
-  color: var(--accent);
-}
-.recent-customer-chip:active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-.recent-customer-chip:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .recent-chips-scroll {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+}
+.recent-customer-pill {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 @media (max-width: 639px) {
-  .recent-customers-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
-  }
-  .recent-customers-label {
-    line-height: 1.2;
-  }
-  .recent-customer-chip {
-    max-width: 148px;
-    height: 32px;
+  .recent-customer-pill {
     min-height: 32px;
+    height: 32px;
+    padding: 0 10px;
+    max-width: 160px;
   }
 }
 .customer-new-grid {

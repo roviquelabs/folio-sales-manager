@@ -2361,14 +2361,16 @@ export function Composer({
                         </div>
 
                         {recentCustomers.length > 0 && (
-                          <div className="recent-customers-row full">
-                            <span className="recent-customers-label">Recent</span>
-                            <div className="recent-chips-wrap" data-no-page-swipe="true">
+                          <div className="stack full" style={{ gap: 6, minWidth: 0 }}>
+                            <small className="muted" style={{ fontSize: 11.5 }}>
+                              Recent customers
+                            </small>
+                            <div className="recent-chips-scroll" data-no-page-swipe="true">
                               {recentCustomers.map((rc) => (
                                 <button
                                   key={rc.id}
                                   type="button"
-                                  className="recent-customer-chip"
+                                  className="btn btn-sm recent-customer-pill"
                                   title={rc.name}
                                   onClick={() => selectCustomerAccount(rc)}
                                 >
