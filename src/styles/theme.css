@@ -4199,20 +4199,25 @@ html.dark .brand-wordmark .logo-light {
 /* =====================================================================
  * Master Transformation — One-Viewport Desktop Canvas & Smooth Motion
  * ===================================================================== */
+/* Immediate, fluid tab switching — zero blank flash, zero competing card animations */
 .page-transition {
   display: flex;
   flex-direction: column;
   gap: inherit;
   min-width: 0;
   width: 100%;
-  animation: pageRouteEnter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: opacity, transform;
+  animation: pageRouteEnter 140ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.page-transition .kpi-tile,
+.page-transition .ref-kpi-card {
+  animation: none;
 }
 
 @keyframes pageRouteEnter {
   from {
-    opacity: 0.01;
-    transform: translate3d(0, 6px, 0);
+    opacity: 0.86;
+    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
@@ -4998,18 +5003,78 @@ body {
 .dark .customer-mode-tab.active {
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
 }
+.recent-customers-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.recent-customers-label {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+  line-height: 28px;
+}
+.recent-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.recent-customer-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 176px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--subtle);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.recent-customer-chip:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
+  color: var(--accent);
+}
+.recent-customer-chip:active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.recent-customer-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .recent-chips-scroll {
   display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  gap: 8px;
-  padding-bottom: 2px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  touch-action: pan-x pan-y;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.recent-chips-scroll::-webkit-scrollbar {
-  display: none;
+@media (max-width: 639px) {
+  .recent-customers-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .recent-customers-label {
+    line-height: 1.2;
+  }
+  .recent-customer-chip {
+    max-width: 148px;
+    height: 32px;
+    min-height: 32px;
+  }
 }
 .customer-new-grid {
   display: grid;
