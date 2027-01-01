@@ -4386,6 +4386,8 @@ html.dark .brand-wordmark .logo-light {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   overscroll-behavior: contain;
+  animation: none;
+  opacity: 1;
 }
 .sheet-panel:has(.sale-workspace) {
   width: 100vw;
@@ -4399,6 +4401,9 @@ html.dark .brand-wordmark .logo-light {
   display: flex;
   flex-direction: column;
   padding-top: env(safe-area-inset-top);
+  animation: none;
+  opacity: 1;
+  transform: none;
 }
 .sheet-panel:has(.sale-workspace) .sheet-head {
   flex: 0 0 auto;
