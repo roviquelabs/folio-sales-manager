@@ -3991,6 +3991,104 @@ html.dark .brand-wordmark .logo-light {
   background: linear-gradient(90deg, #007aff, #60a5fa);
 }
 
+/* =====================================================================
+ * Actual Component Adoption — 8pt Grid & 4-Level Typography System
+ * Applied uniformly across Shell, Home, Sales, Purchases, Stock,
+ * Money, Settings, Modals, Forms, Lists, and Lock Screen.
+ * ===================================================================== */
+
+/* Typography Levels (4 primary scales) */
+.page-head h1,
+.leadora-greeting {
+  font-size: var(--text-display);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.surface h3,
+.chart-card h3,
+.sheet-head h2,
+.snapshot-card h3 {
+  font-size: var(--text-heading);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+.row-item strong,
+.btn,
+.field input,
+.field select,
+.field textarea {
+  font-size: var(--text-body);
+}
+.muted,
+.leadora-subtitle,
+.ref-kpi-label,
+.field,
+small {
+  font-size: var(--text-caption);
+}
+
+/* 8pt Grid Spacing Adoption */
+.surface,
+.chart-card,
+.snapshot-card {
+  padding: var(--sp-3);
+  gap: var(--sp-2);
+}
+.stack {
+  gap: var(--sp-2);
+}
+.split-2,
+.leadora-main-stage {
+  gap: var(--sp-2);
+}
+.ref-kpi-row {
+  gap: var(--sp-2);
+}
+.ref-kpi-card {
+  padding: var(--sp-2) var(--sp-3);
+  gap: var(--sp-1);
+}
+.form-grid {
+  gap: var(--sp-2);
+}
+.sheet-head {
+  padding: var(--sp-2) var(--sp-3);
+}
+.composer-scroll-body {
+  padding: var(--sp-2) var(--sp-3);
+  gap: var(--sp-2);
+}
+.composer-sticky-footer {
+  padding: var(--sp-2) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom));
+  gap: var(--sp-1);
+}
+@media (max-width: 900px) {
+  .surface,
+  .chart-card,
+  .snapshot-card {
+    padding: var(--sp-2);
+  }
+  .ref-kpi-card {
+    padding: var(--sp-2);
+  }
+  .page-wrap {
+    padding: var(--sp-2) var(--sp-2) calc(120px + env(safe-area-inset-bottom));
+    gap: var(--sp-2);
+  }
+}
+
+/* Solid fallbacks when backdrop-filter is unavailable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar,
+  .mobile-dock,
+  .pin-lock-card,
+  .welcome-minimal-card {
+    background: var(--card);
+  }
+}
+
 /* Toggleable CompactAmount inline button */
 .compact-amount-btn {
   display: inline;
@@ -4094,18 +4192,17 @@ html.dark .brand-wordmark .logo-light {
 
 .splash-mark-wrap {
   position: relative;
+  z-index: 2;
   width: 72px;
   height: 72px;
   border-radius: 20px;
   overflow: hidden;
   box-shadow:
-    0 14px 36px rgba(0, 122, 255, 0.24),
+    0 14px 36px rgba(59, 130, 246, 0.24),
     0 2px 8px rgba(0, 0, 0, 0.12);
-  opacity: 0;
-  transform: scale(0.56) translateX(48px);
-  animation:
-    splashMarkPop 540ms cubic-bezier(0.18, 0.9, 0.24, 1.08) 40ms forwards,
-    splashMarkSlide 520ms cubic-bezier(0.22, 1, 0.36, 1) 480ms forwards;
+  opacity: 1;
+  transform: scale(1) translateX(0);
+  animation: splashMarkPop 520ms cubic-bezier(0.18, 0.9, 0.24, 1.08) both;
   will-change: transform, opacity;
 }
 .splash-mark {
@@ -4197,9 +4294,8 @@ html.dark .brand-wordmark .logo-light {
   100% { opacity: 0; transform: scale(2.45); }
 }
 @keyframes splashMarkPop {
-  0% { opacity: 0; transform: scale(0.56) translateX(48px); }
-  70% { opacity: 1; transform: scale(1.06) translateX(48px); }
-  100% { opacity: 1; transform: scale(1) translateX(48px); }
+  0% { opacity: 0; transform: scale(0.68) translateX(0); }
+  100% { opacity: 1; transform: scale(1) translateX(0); }
 }
 @keyframes splashMarkSlide {
   0% { transform: scale(1) translateX(48px); }
