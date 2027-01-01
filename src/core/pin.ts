@@ -138,12 +138,18 @@ export async function savePinForScope(input: {
   return { record, recoveryCode };
 }
 
-export function clearPinForScope(email?: string) {
+export function persistPinRecord(record: PinRecord | null, email?: string): void {
   if (typeof localStorage === "undefined") return;
-  localStorage.removeItem(storageKey(email));
-  if (email) {
-    localStorage.removeItem(storageKey(undefined));
+  if (record) {
+    localStorage.setItem(storageKey(email), JSON.stringify(record));
+  } else {
+    localStorage.removeItem(storageKey(email));
+    if (email) localStorage.removeItem(storageKey(undefined));
   }
+}
+
+export function clearPinForScope(email?: string) {
+  persistPinRecord(null, email);
 }
 
 export async function verifyPinAgainstRecord(

@@ -414,6 +414,16 @@ export type LedgerBook = {
   dailyClosings?: DailyClosing[];
   legacySyncCursor?: LegacySyncCursor;
   counters?: Record<string, number>;
+  /** Salted hash of optional App Lock PIN synced across devices (never plaintext). */
+  pinLock?: {
+    length: 4 | 6;
+    salt: string;
+    hash: string;
+    recoveryEmail?: string;
+    recoveryHash?: string;
+    updatedAt: string;
+  } | null;
+  pinLockUpdatedAt?: string;
   migrationReport?: MigrationReport;
   costFlags?: CostFlag[];
 };

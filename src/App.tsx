@@ -95,7 +95,7 @@ import {
   type LangCode,
   type TranslationKey,
 } from "./core/i18n.ts";
-import { loadPinRecord, type PinRecord } from "./core/pin.ts";
+import { loadPinRecord, persistPinRecord, type PinRecord } from "./core/pin.ts";
 import {
   cancelActiveSubscription,
   deleteAccountOnServer,
@@ -669,6 +669,20 @@ export function App() {
     () => books?.find((b) => b.id === activeId) || books?.[0],
     [books, activeId],
   );
+
+  // Keep local App Lock PIN mirrored with the Drive-synced hashed pinLock in the active book
+  useEffect(() => {
+    if (!book?.pinLockUpdatedAt) return;
+    const remoteTs = Date.parse(book.pinLockUpdatedAt);
+    const localTs = pinRecord?.updatedAt ? Date.parse(pinRecord.updatedAt) : 0;
+    if (!Number.isFinite(remoteTs) || remoteTs <= localTs) return;
+    const nextPin = book.pinLock || null;
+    persistPinRecord(nextPin, activeEmail);
+    setPinRecord(nextPin);
+    if (nextPin && (!pinRecord || nextPin.hash !== pinRecord.hash)) {
+      setPinUnlocked(false);
+    }
+  }, [book?.pinLock, book?.pinLockUpdatedAt, activeEmail, pinRecord]);
 
   const [fromDate, toDate] = useMemo(() => periodBounds(period), [period]);
   const summary = useMemo(
@@ -1296,6 +1310,15 @@ export function App() {
             onUnlocked={() => setPinUnlocked(true)}
             onPinUpdated={(next) => {
               setPinRecord(next);
+              const nowIso = new Date().toISOString();
+              persistPinRecord(next, activeEmail);
+              void commitBook({
+                ...book,
+                pinLock: next,
+                pinLockUpdatedAt: next.updatedAt || nowIso,
+                rev: book.rev + 1,
+                updatedAt: nowIso,
+              });
               setToast("PIN updated");
             }}
             onSignOut={signOut}
@@ -2316,6 +2339,15 @@ export function App() {
                   onPinUpdated={(next) => {
                     setPinRecord(next);
                     if (next) setPinUnlocked(true);
+                    const nowIso = new Date().toISOString();
+                    persistPinRecord(next, activeEmail);
+                    void commitBook({
+                      ...book,
+                      pinLock: next,
+                      pinLockUpdatedAt: next?.updatedAt || nowIso,
+                      rev: book.rev + 1,
+                      updatedAt: nowIso,
+                    });
                     setToast(next ? "App Lock PIN saved" : "App Lock PIN removed");
                   }}
                   onLockNow={() => setPinUnlocked(false)}

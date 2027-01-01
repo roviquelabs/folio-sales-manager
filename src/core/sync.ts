@@ -565,6 +565,20 @@ export function mergeBooks(
     counters: mergeCounters(local.counters, remote.counters),
   });
 
+  // Merge hashed App Lock PIN lock state (last-write-wins by timestamp; never plaintext)
+  const localPinTs = local.pinLockUpdatedAt || local.pinLock?.updatedAt || "";
+  const remotePinTs = remote.pinLockUpdatedAt || remote.pinLock?.updatedAt || "";
+  const pickRemotePin = Boolean(
+    remotePinTs && (!localPinTs || Date.parse(remotePinTs) > Date.parse(localPinTs)),
+  );
+  const mergedPinLock = pickRemotePin ? remote.pinLock ?? null : local.pinLock;
+  const mergedPinLockUpdatedAt = pickRemotePin
+    ? remotePinTs
+    : localPinTs || undefined;
+  const pinChanged =
+    mergedPinLockUpdatedAt !== local.pinLockUpdatedAt ||
+    (mergedPinLock?.hash || null) !== (local.pinLock?.hash || null);
+
   const changed =
     mergedTxs.length !== local.transactions.length ||
     finalProducts.length !== local.products.length ||
@@ -573,6 +587,7 @@ export function mergeBooks(
     profileChanged ||
     transfersChanged ||
     purchaseOrdersChanged ||
+    pinChanged ||
     remote.rev > local.rev;
 
   const book: LedgerBook = {
@@ -591,6 +606,9 @@ export function mergeBooks(
     syncConflicts: conflicts,
     resolvedConflictIds: resolvedList,
     counters: mergedCounters,
+    ...(mergedPinLockUpdatedAt
+      ? { pinLock: mergedPinLock, pinLockUpdatedAt: mergedPinLockUpdatedAt }
+      : {}),
   };
 
   return { book, conflicts, changed };
