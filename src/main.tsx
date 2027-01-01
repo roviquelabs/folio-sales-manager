@@ -5,6 +5,7 @@ import "@fontsource/inter/latin-600.css";
 import "@fontsource/inter/latin-700.css";
 import "./styles/theme.css";
 import { App } from "./App.tsx";
+import { SplashIntro } from "./components/SplashIntro.tsx";
 import { APP_NAME, APP_VERSION, SUPPORT_EMAIL } from "./core/appMeta.ts";
 import {
   buildDiagnosticsSnapshot,
@@ -83,6 +84,7 @@ class ErrorBoundary extends Component<
 
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
+    <SplashIntro />
     <App />
   </ErrorBoundary>,
 );
