@@ -73,12 +73,14 @@ export function WelcomePage({
   }
 
   return (
-    <main className="welcome-stage">
-      <section className="welcome-card">
+    <main className="welcome-stage pin-liquid-stage">
+      <div className="pin-liquid-orb orb-a" aria-hidden="true" />
+      <div className="pin-liquid-orb orb-b" aria-hidden="true" />
+      <section className="welcome-card welcome-minimal-card">
         <div className="between" style={{ gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           <div className="brand-lockup" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
-            <BrandWordmark height={38} />
-            <small className="muted" style={{ fontSize: 11, fontWeight: 500, letterSpacing: "0.01em" }}>
+            <BrandWordmark height={36} />
+            <small className="muted" style={{ fontSize: 11, fontWeight: 500, letterSpacing: "0.02em" }}>
               by Rovique Labs
             </small>
           </div>
@@ -99,7 +101,7 @@ export function WelcomePage({
               style={{
                 width: "auto",
                 minHeight: 32,
-                padding: "4px 10px",
+                padding: "4px 28px 4px 10px",
                 fontSize: 12,
                 borderRadius: 999,
               }}

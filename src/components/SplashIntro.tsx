@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 
-const SESSION_KEY = "folioSplashShown";
-const EXIT_AT_MS = 1480;
-const UNMOUNT_AT_MS = 1980;
+const EXIT_AT_MS = 1280;
+const UNMOUNT_AT_MS = 1680;
 
 /**
- * Apple-minimal, GPU-accelerated app-intro logo splash animation.
- * Plays once per session (on initial app/tab open), supports tap-to-skip,
+ * Mandatory app-intro logo splash animation.
+ * Plays smoothly on every app/website open, supports tap-to-skip,
  * respects prefers-reduced-motion, and never blocks data loading underneath.
  */
 export function SplashIntro() {
@@ -16,12 +15,8 @@ export function SplashIntro() {
       if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
         return "done";
       }
-      if (sessionStorage.getItem(SESSION_KEY) === "1") {
-        return "done";
-      }
-      sessionStorage.setItem(SESSION_KEY, "1");
     } catch {
-      // ignore storage errors
+      // ignore matchMedia errors
     }
     return "intro";
   });
